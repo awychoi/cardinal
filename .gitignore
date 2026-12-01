@@ -5,6 +5,7 @@ node_modules/
 .pnpm-store/
 src-tauri/target/
 target/
+favicon.svg
 
 # Build output
 dist/

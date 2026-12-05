@@ -2,9 +2,6 @@
 treatment: hero
 order: 20
 kicker: Private · Serverless
-note: >-
-  I didn't want to hand over my private financial data, so I built my own wealth tracker. I use
-  credit cards 99% of the time, but a real picture needs the bank side too.
 banner: docs/design/app-arcade-overview-dark.png
 banner_alt: >-
   Cardinal overview in the Arcade theme, showing net position, cash and card balances, a

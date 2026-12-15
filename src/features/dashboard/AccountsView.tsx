@@ -137,11 +137,14 @@ function DetailRows({
 export function AccountsView({
   dashboard,
   theme,
+  readOnly = false,
   onFilterAccount,
   onAddAccount,
 }: {
   dashboard: Dashboard;
   theme: Theme;
+  /** Demo ledgers are read-only, so add-account buttons are hidden. */
+  readOnly?: boolean;
   onFilterAccount: (accountId: string) => void;
   onAddAccount: () => void;
 }) {
@@ -247,9 +250,13 @@ export function AccountsView({
           <p className="muted">
             Add a bank account to track cash, or a card to track what you borrow.
           </p>
-          <Button variant="primary" onClick={onAddAccount}>
-            Add account
-          </Button>
+          {readOnly ? (
+            <p className="fine-print">Demo accounts are read-only.</p>
+          ) : (
+            <Button variant="primary" onClick={onAddAccount}>
+              Add account
+            </Button>
+          )}
         </div>
       </section>
     );
@@ -270,9 +277,13 @@ export function AccountsView({
           </p>
         </div>
         <div className="heading-actions">
-          <Button variant="primary" onClick={onAddAccount}>
-            Add account
-          </Button>
+          {readOnly ? (
+            <p className="fine-print accounts-readonly-note">Demo accounts are read-only.</p>
+          ) : (
+            <Button variant="primary" onClick={onAddAccount}>
+              Add account
+            </Button>
+          )}
         </div>
       </header>
 
@@ -426,9 +437,11 @@ export function AccountsView({
               <strong>No bank accounts yet.</strong>
               <p>Add a checking or savings account to include cash in your totals.</p>
             </div>
-            <Button variant="secondary" onClick={onAddAccount}>
-              Add a bank account
-            </Button>
+            {readOnly ? null : (
+              <Button variant="secondary" onClick={onAddAccount}>
+                Add a bank account
+              </Button>
+            )}
           </div>
         )}
 
@@ -578,9 +591,11 @@ export function AccountsView({
               <strong>No cards tracked.</strong>
               <p>Add one to track what you owe.</p>
             </div>
-            <Button variant="secondary" onClick={onAddAccount}>
-              Add a card
-            </Button>
+            {readOnly ? null : (
+              <Button variant="secondary" onClick={onAddAccount}>
+                Add a card
+              </Button>
+            )}
           </div>
         )}
         <p className="fine-print account-group-note">

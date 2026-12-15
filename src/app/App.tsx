@@ -109,7 +109,10 @@ export function App() {
           document.getElementById("wizard-main") ??
           document.getElementById("vault-title"))
         : document.getElementById("vault-title");
-      target?.focus();
+      // preventScroll keeps focus from pushing the demo/mock banner under the
+      // sticky header; then start the new screen at its top.
+      target?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "auto" });
     };
     if (typeof window.requestAnimationFrame === "function")
       window.requestAnimationFrame(focusTarget);

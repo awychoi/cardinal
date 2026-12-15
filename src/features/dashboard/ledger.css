@@ -334,3 +334,21 @@
     position: static;
   }
 }
+
+/* The supplier view is content inside a card, like the Transactions filter
+   surface, rather than a bare table with its footnote on the border. */
+.suppliers-panel {
+  display: grid;
+  gap: 12px;
+  padding: var(--card-pad);
+}
+
+.suppliers-panel .suppliers-intro,
+.suppliers-panel .suppliers-note {
+  margin: 0;
+  max-width: none;
+}
+
+.suppliers-panel .suppliers-table {
+  min-width: 620px;
+}

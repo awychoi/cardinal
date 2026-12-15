@@ -1,8 +1,10 @@
 import { Button } from "../../../components/Button";
 import { isDepositoryAccount } from "../../../lib/bridge";
 import { formatMoney, formatSignedMoney } from "../../../lib/formatting";
+import { estimatedCardBodyHeight } from "../overviewLayout";
 import { totalReported } from "../wealthModel";
 import type { OverviewCardViewProps } from "./types";
+import { useMeasuredContentHeight } from "./useMeasuredHeight";
 
 /**
  * The net-position hero. At its largest it keeps the full story, split beam,
@@ -109,17 +111,27 @@ export function NetPositionCard({ context, size }: OverviewCardViewProps) {
   const nonUsdCashCount = model.cashAccounts.filter((account) => account.currency !== "USD").length;
   const nonUsdCardCount = model.cardAccounts.filter((account) => account.currency !== "USD").length;
 
-  const short = size.heightClass === "short";
+  // Decide from the measured content box, not a saved row tier: the card's
+  // minimum height already sits above the old "short" tier, and edit mode
+  // takes away 34px of chrome. Each optional block is only rendered when the
+  // whole stack (header, value, actions) has room for it.
+  const [rootRef, contentHeight] = useMeasuredContentHeight<HTMLElement>(
+    estimatedCardBodyHeight(size.rows) - 44,
+  );
   const wide = size.widthClass === "wide";
-  const showStory = !short;
-  const showBeam = !short;
-  const showMiniStats = wide && !short;
-  const showMiniNotes = showMiniStats && size.heightClass === "tall";
-  const showActions = !short;
-  const showExtraMini = showMiniStats && size.columns >= 9 && model.cashAfterUpcomingMinor !== null;
+  const showStory = contentHeight >= 240;
+  const showBeam = showStory && contentHeight >= 348;
+  const showMiniStats = wide && contentHeight >= 380;
+  const showMiniNotes = showMiniStats && contentHeight >= 410;
+  const showActions = true;
+  const showExtraMini =
+    showMiniStats &&
+    size.columns >= 9 &&
+    contentHeight >= 430 &&
+    model.cashAfterUpcomingMinor !== null;
 
   return (
-    <section className="wealth-hero" aria-labelledby="hero-title">
+    <section className="wealth-hero" aria-labelledby="hero-title" ref={rootRef}>
       <div className="wealth-hero-top">
         <div>
           <h2 id="hero-title" className="eyebrow">

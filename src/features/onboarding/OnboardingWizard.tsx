@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BridgeError,
   command,
+  isDepositoryAccount,
   type AccountPayload,
   type PlaidEnvironment,
   type PlaidStatus,
@@ -48,6 +50,7 @@ export function OnboardingWizard({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [accountName, setAccountName] = useState<string | null>(null);
+  const [addedManualCard, setAddedManualCard] = useState(false);
   const [plaid, setPlaid] = useState<PlaidStatus | null>(null);
   const [plaidLoading, setPlaidLoading] = useState(true);
   const [plaidError, setPlaidError] = useState<string | null>(null);
@@ -113,9 +116,11 @@ export function OnboardingWizard({
     try {
       const account = await command("account_create", payload);
       setAccountName(account.displayName);
+      setAddedManualCard(!isDepositoryAccount(payload.accountType));
       setStep("timezone");
       setNotice(null);
     } catch (caught) {
+      if (caught instanceof BridgeError && caught.code === "invalid_input") throw caught;
       setError(friendlyError(caught));
     } finally {
       setBusy(false);
@@ -319,6 +324,10 @@ export function OnboardingWizard({
               No bank connection is needed. Enter a card or bank account now, or skip and add it
               later in Settings → Accounts.
             </p>
+            <p className="fine-print">
+              Manual cards start without a current balance; card balances come from a linked bank
+              connection, and payment details don’t set them.
+            </p>
             <AccountForm submitLabel="Add account" busy={busy} onSubmit={addAccount} />
             <div className="button-row">
               <Button variant="ghost" onClick={() => go("timezone")} disabled={busy}>
@@ -339,6 +348,9 @@ export function OnboardingWizard({
             {accountName ? (
               <p className="inline-notice" role="status">
                 Added {accountName}. You can add more accounts in Settings → Accounts.
+                {addedManualCard
+                  ? " Card balances come from a linked bank connection, so this manual card has no current balance yet; payment details don’t set it."
+                  : ""}
               </p>
             ) : null}
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   accountTypeLabel,
+  BridgeError,
   command,
   isDepositoryAccount,
+  sourceKindLabel,
   type Account,
   type AccountPayload,
 } from "../../lib/bridge";
@@ -30,12 +32,22 @@ function accountMeta(account: Account): string {
 export function AccountManager({
   onChanged,
   readOnly = false,
+  createRequest = null,
+  onCreateRequestHandled,
+  refreshKey = 0,
 }: {
   onChanged?: () => void;
   readOnly?: boolean;
+  /** New non-null values ask the manager to open the create form. */
+  createRequest?: number | null;
+  onCreateRequestHandled?: () => void;
+  /** Remount-free refresh trigger, used when demo data is recreated. */
+  refreshKey?: number;
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [mode, setMode] = useState<Mode>({ kind: "list" });
+  const [mode, setMode] = useState<Mode>(() =>
+    createRequest !== null && !readOnly ? { kind: "create" } : { kind: "list" },
+  );
   const [includeArchived, setIncludeArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -44,6 +56,14 @@ export function AccountManager({
   const [archiving, setArchiving] = useState<string | null>(null);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousMode = useRef<Mode["kind"]>("list");
+  const handledCreateRequest = useRef<number | null>(null);
+
+  const focusPanelHeading = useCallback(() => {
+    const heading = panelHeadingRef.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: "center", behavior: "auto" });
+  }, []);
 
   // Opening or closing the account form is a real view change for keyboard
   // users: land them on the new heading instead of letting focus fall to body.
@@ -51,11 +71,27 @@ export function AccountManager({
     const previous = previousMode.current;
     previousMode.current = mode.kind;
     if (previous === mode.kind) return;
-    const focusHeading = () => panelHeadingRef.current?.focus();
+    const focusHeading = () => focusPanelHeading();
     if (typeof window.requestAnimationFrame === "function")
       window.requestAnimationFrame(focusHeading);
     else window.setTimeout(focusHeading, 0);
-  }, [mode.kind]);
+  }, [mode.kind, focusPanelHeading]);
+
+  // A navigation request from an Add account CTA opens the existing create
+  // form directly. Repeated requests focus the heading again, even if the form
+  // is already open, and read-only managers consume the request without acting.
+  useEffect(() => {
+    if (createRequest === null || handledCreateRequest.current === createRequest) return;
+    handledCreateRequest.current = createRequest;
+    if (!readOnly) {
+      setMode({ kind: "create" });
+      const focusHeading = () => focusPanelHeading();
+      if (typeof window.requestAnimationFrame === "function")
+        window.requestAnimationFrame(focusHeading);
+      else window.setTimeout(focusHeading, 0);
+    }
+    onCreateRequestHandled?.();
+  }, [createRequest, readOnly, onCreateRequestHandled, focusPanelHeading]);
 
   const load = useCallback(async (showArchived: boolean) => {
     try {
@@ -71,7 +107,7 @@ export function AccountManager({
 
   useEffect(() => {
     void load(includeArchived);
-  }, [includeArchived, load]);
+  }, [includeArchived, load, refreshKey]);
 
   async function submit(payload: AccountPayload) {
     setBusy(true);
@@ -86,13 +122,14 @@ export function AccountManager({
         setMessage(
           isDepositoryAccount(payload.accountType)
             ? "Account added."
-            : "Account added. You can add its payment details below.",
+            : "Account added. Card balances come from a linked bank connection, so this manual card has no current balance until you link a bank; payment details don’t set it.",
         );
       }
       setMode({ kind: "list" });
       await load(includeArchived);
       onChanged?.();
     } catch (caught) {
+      if (caught instanceof BridgeError && caught.code === "invalid_input") throw caught;
       setError(friendlyError(caught));
     } finally {
       setBusy(false);
@@ -214,7 +251,9 @@ export function AccountManager({
                       <span className="account-meta">{accountMeta(account)}</span>
                     </td>
                     <td>
-                      <span className="status-pill status-info">{account.sourceKind}</span>
+                      <span className="status-pill status-info">
+                        {sourceKindLabel(account.sourceKind)}
+                      </span>
                     </td>
                     <td>
                       {readOnly ? (

@@ -60,7 +60,9 @@ export function PaymentDetailsForm({
         },
       });
       setPayment(result.payment);
-      setMessage("Payment details saved. They survive syncs and never overwrite provider data.");
+      setMessage(
+        "Payment details saved. They don’t set the current balance; it comes from a linked bank connection. They survive syncs and never overwrite provider data.",
+      );
       onChanged();
     } catch (caught) {
       setError(friendlyError(caught));
@@ -142,8 +144,9 @@ export function PaymentDetailsForm({
         </label>
       </div>
       <p className="fine-print">
-        A statement balance is not the remaining amount due, and missing amounts are never shown as
-        $0.00.
+        Payment details record statement information only. They don’t set the card’s current
+        balance; that comes from a linked bank connection. A statement balance is not the remaining
+        amount due, and missing amounts are never shown as $0.00.
       </p>
       <div className="button-row">
         <Button variant="primary" onClick={() => void save()} disabled={busy}>

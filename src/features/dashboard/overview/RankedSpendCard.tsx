@@ -1,7 +1,6 @@
 import { formatMoney } from "../../../lib/formatting";
-import { estimatedCardBodyHeight, heightRowCapacity } from "../overviewLayout";
 import type { OverviewCardViewProps } from "./types";
-import { useMeasuredHeight } from "./useMeasuredHeight";
+import { useFittedList } from "./useMeasuredHeight";
 
 interface RankedSpendItem {
   key: string;
@@ -11,8 +10,11 @@ interface RankedSpendItem {
 }
 
 /**
- * Category or merchant ranking. The cap follows the saved height; shares are
- * computed against every ranked row so hiding a tail never inflates a share.
+ * Category or merchant ranking. The list owns the flexible area under the
+ * measured header; its visible rank count comes from the actual rendered row
+ * height, so spare height adds rows and the "make this card taller" hint only
+ * appears while a row is genuinely left out. Shares are computed against every
+ * ranked row so hiding a tail never inflates a share.
  */
 export function RankedSpendCard({
   context,
@@ -20,7 +22,6 @@ export function RankedSpendCard({
   kind,
 }: OverviewCardViewProps & { kind: "top-categories" | "top-merchants" }) {
   const { dashboard } = context;
-  const [rootRef, height] = useMeasuredHeight<HTMLElement>(estimatedCardBodyHeight(size.rows));
   const source =
     kind === "top-categories" ? dashboard.summary.categories : dashboard.summary.suppliers;
   const items: RankedSpendItem[] = source
@@ -33,7 +34,12 @@ export function RankedSpendCard({
     }))
     .sort((a, b) => b.grossMinor - a.grossMinor || a.key.localeCompare(b.key));
   const totalGross = items.reduce((sum, item) => sum + item.grossMinor, 0);
-  const capacity = heightRowCapacity(height, size.widthClass === "narrow" ? 120 : 115, 48, 1);
+  const [listRef, capacity] = useFittedList<HTMLOListElement>({
+    count: items.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 30,
+    fallbackGap: 8,
+  });
   const visibleItems = items.slice(0, capacity);
   const hiddenCount = items.length - visibleItems.length;
   const title = kind === "top-categories" ? "Top categories" : "Top merchants";
@@ -45,7 +51,6 @@ export function RankedSpendCard({
     <section
       className="overview-panel wealth-panel ranked-spend-card"
       aria-labelledby={`ranked-${kind}-title`}
-      ref={rootRef}
     >
       <header className="ranked-spend-head">
         <div>
@@ -59,7 +64,7 @@ export function RankedSpendCard({
       {items.length === 0 ? (
         <p className="chart-empty">No posted spending this month.</p>
       ) : (
-        <ol className="ranked-spend-list" aria-label={`${title} by gross spending`}>
+        <ol className="ranked-spend-list" aria-label={`${title} by gross spending`} ref={listRef}>
           {visibleItems.map((item, index) => (
             <li className="ranked-spend-item" key={item.key}>
               <span className="ranked-spend-rank" aria-hidden="true">

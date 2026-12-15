@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { command, type LedgerRow, type TransactionDetail } from "../../lib/bridge";
+import { command, sourceKindLabel, type LedgerRow, type TransactionDetail } from "../../lib/bridge";
 import { friendlyError } from "../../lib/bridge/errors";
 import { formatDateOnly, formatMoney } from "../../lib/formatting";
 import { Button } from "../../components/Button";
@@ -183,7 +183,7 @@ export function TransactionEditor({
               </dd>
             </div>
             <div>
-              <dt>Card</dt>
+              <dt>Account</dt>
               <dd>
                 {detail.accountName}
                 {detail.accountLastFour ? ` · ${detail.accountLastFour}` : ""}
@@ -191,7 +191,7 @@ export function TransactionEditor({
             </div>
             <div>
               <dt>Source type</dt>
-              <dd>{detail.sourceKind}</dd>
+              <dd>{sourceKindLabel(detail.sourceKind)}</dd>
             </div>
             <div>
               <dt>Effective type</dt>

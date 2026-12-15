@@ -262,3 +262,38 @@ describe("AccountsView", () => {
     expect(paypalRow).toHaveTextContent("$0.00");
   });
 });
+
+describe("AccountsView demo read-only mode", () => {
+  it("hides every add-account action and explains why", () => {
+    render(
+      <AccountsView
+        dashboard={mockDashboard("demo", "2026-10")}
+        theme={getTheme("ledger")}
+        readOnly
+        onFilterAccount={vi.fn()}
+        onAddAccount={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a bank account" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a card" })).not.toBeInTheDocument();
+    expect(screen.getByText("Demo accounts are read-only.")).toBeInTheDocument();
+  });
+
+  it("shows a read-only explanation in the empty state instead of an add button", () => {
+    const dashboard = mockDashboard("demo", "2026-10");
+    const empty = { ...dashboard, overview: { ...dashboard.overview, accounts: [] } };
+    render(
+      <AccountsView
+        dashboard={empty}
+        theme={getTheme("ledger")}
+        readOnly
+        onFilterAccount={vi.fn()}
+        onAddAccount={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "No accounts yet." })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
+    expect(screen.getByText("Demo accounts are read-only.")).toBeInTheDocument();
+  });
+});

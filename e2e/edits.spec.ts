@@ -29,6 +29,8 @@ test.describe("edits, rules, metadata, and CSV workflow (browser mock)", () => {
       .filter({ has: page.getByText("Sapphire Reserve (demo)", { exact: true }) });
     await row.getByRole("button", { name: "Payment details" }).click();
     await expect(page.getByRole("heading", { name: "Payment details" })).toBeVisible();
+    await expect(page.getByText(/Payment details record statement information only/)).toBeVisible();
+    await expect(page.getByText(/They don’t set the card’s current balance/)).toBeVisible();
     await page.getByLabel("Statement balance").fill("120.00");
     await page.getByLabel("Minimum due").fill("25.00");
     await page.getByLabel("Next due date").fill("2026-10-29");
@@ -125,8 +127,48 @@ test.describe("edits, rules, metadata, and CSV workflow (browser mock)", () => {
     await page.getByRole("button", { name: "Transactions", exact: true }).click();
     await expect(page.getByRole("button", { name: "Export CSV…" })).toHaveCount(0);
     await openAccountsTab(page, "All accounts");
-    await expect(page.getByText(/Demo accounts are read-only/)).toBeVisible();
+    await expect(page.getByText("Demo accounts are read-only.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Lock & idle", exact: true }).click();
     await expect(page.getByText(/Passphrase change is unavailable in demo mode/)).toBeVisible();
+  });
+
+  test("validates Credit limit and Current balance inline with focus and saves valid amounts", async ({
+    page,
+  }) => {
+    await openUnlocked(page);
+    await openAccountsTab(page, "All accounts");
+    await page.getByRole("button", { name: "Add account manually" }).click();
+    await page.getByLabel("Issuer").fill("Chase");
+    await page.getByLabel("Display name").fill("Validation Card");
+    await page.getByLabel("Credit limit (optional)").fill("abc");
+    await page.getByRole("button", { name: "Add account", exact: true }).click();
+    const limit = page.getByLabel("Credit limit (optional)");
+    await expect(page.locator("#account-credit-limit-error")).toHaveText(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await expect(limit).toHaveAttribute("aria-invalid", "true");
+    await expect(limit).toBeFocused();
+    await expect(page.getByText("That request was not valid.")).toHaveCount(0);
+    await limit.fill("1,234.56");
+    await page.getByRole("button", { name: "Add account", exact: true }).click();
+    await expect(
+      page.getByText(/Account added\. Card balances come from a linked bank connection/),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Add account manually" }).click();
+    await page.getByLabel("Issuer").fill("Local Bank");
+    await page.getByLabel("Display name").fill("Validation Checking");
+    await page.getByLabel("Account type").selectOption("checking");
+    await page.getByLabel(/Current balance/).fill("12.34.56");
+    await page.getByRole("button", { name: "Add account", exact: true }).click();
+    const balance = page.getByLabel(/Current balance/);
+    await expect(page.locator("#account-current-balance-error")).toHaveText(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await expect(balance).toHaveAttribute("aria-invalid", "true");
+    await expect(balance).toBeFocused();
+    await balance.fill("1234.56");
+    await page.getByRole("button", { name: "Add account", exact: true }).click();
+    await expect(page.getByText("Validation Checking", { exact: true })).toBeVisible();
   });
 });

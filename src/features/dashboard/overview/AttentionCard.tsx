@@ -1,8 +1,7 @@
 import { Button } from "../../../components/Button";
 import { formatDateOnly } from "../../../lib/formatting";
-import { estimatedCardBodyHeight, heightRowCapacity } from "../overviewLayout";
 import type { OverviewCardViewProps } from "./types";
-import { useMeasuredHeight } from "./useMeasuredHeight";
+import { useFittedList } from "./useMeasuredHeight";
 
 /**
  * The full attention list. A short card keeps just titles; taller cards bring
@@ -16,21 +15,24 @@ export function AttentionCard({ context, size }: OverviewCardViewProps) {
     onDismissMissingBalance,
     onRestoreMissingBalance,
   } = context;
-  const [rootRef, height] = useMeasuredHeight<HTMLElement>(estimatedCardBodyHeight(size.rows));
   const asOf = formatDateOnly(dashboard.overview.upcoming.asOfDate);
   const showDetails = size.heightClass !== "short";
-  const capacity = heightRowCapacity(height, 80, 46, 1);
+  const [listRef, capacity] = useFittedList<HTMLUListElement>({
+    count: attention.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 46,
+  });
   const visibleItems = attention.slice(0, capacity);
   const hiddenCount = attention.length - visibleItems.length;
 
   return (
-    <section className="overview-attention" aria-labelledby="attention-title" ref={rootRef}>
+    <section className="overview-attention" aria-labelledby="attention-title">
       <header className="attention-head">
         <h2 id="attention-title">Needs attention</h2>
         <span className="fine-print">Last checked {asOf}</span>
       </header>
-      {visibleItems.length > 0 ? (
-        <ul className="attention-list">
+      {attention.length > 0 ? (
+        <ul className="attention-list" ref={listRef}>
           {visibleItems.map((item) => (
             <li className="attention-item" key={item.id}>
               <div>

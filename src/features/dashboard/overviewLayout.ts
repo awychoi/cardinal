@@ -110,7 +110,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 5,
     defaultHeight: 7,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 4,
   },
   accounts: {
     kind: "accounts",
@@ -119,7 +119,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 7,
     defaultHeight: 7,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 6,
   },
   upcoming: {
     kind: "upcoming",
@@ -128,7 +128,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 5,
     defaultHeight: 7,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 5,
   },
   composition: {
     kind: "composition",
@@ -146,7 +146,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 7,
     defaultHeight: 5,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 4,
   },
   attention: {
     kind: "attention",
@@ -155,7 +155,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 5,
     defaultHeight: 6,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 4,
   },
   utilization: {
     kind: "utilization",
@@ -164,7 +164,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 7,
     defaultHeight: 6,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 4,
   },
   "month-totals": {
     kind: "month-totals",
@@ -200,7 +200,7 @@ export const OVERVIEW_CARD_DEFINITIONS: Record<OverviewCardKind, OverviewCardDef
     defaultWidth: 5,
     defaultHeight: 5,
     minWidth: 4,
-    minHeight: 3,
+    minHeight: 4,
   },
   currencies: {
     kind: "currencies",
@@ -269,10 +269,21 @@ function findFreePosition(
   cards: OverviewCard[],
   width: number,
   height: number,
+  preferredRow = 0,
 ): { x: number; y: number } {
   const rects = cards.map(overviewCardRect);
   const maxBottom = rects.reduce((max, rect) => Math.max(max, rect.y + rect.height), 0);
-  for (let y = 0; y <= maxBottom; y += 1) {
+  const start = clamp(Math.trunc(preferredRow), 0, maxBottom);
+  // Search from the requested row so a card added while the user is scrolled
+  // down lands near what they can see. Fall back to the top when the lower
+  // part of the grid has no room, and finally to a fresh row at the bottom.
+  for (let y = start; y <= maxBottom; y += 1) {
+    for (let x = 0; x <= OVERVIEW_COLUMNS - width; x += 1) {
+      const candidate: OverviewCardRect = { x, y, width, height };
+      if (!rects.some((rect) => rectsOverlap(candidate, rect))) return { x, y };
+    }
+  }
+  for (let y = 0; y < start; y += 1) {
     for (let x = 0; x <= OVERVIEW_COLUMNS - width; x += 1) {
       const candidate: OverviewCardRect = { x, y, width, height };
       if (!rects.some((rect) => rectsOverlap(candidate, rect))) return { x, y };
@@ -420,7 +431,11 @@ export function layoutSignature(layout: OverviewLayout): string {
   return JSON.stringify(layout);
 }
 
-export function addOverviewCard(layout: OverviewLayout, kind: OverviewCardKind): OverviewLayout {
+export function addOverviewCard(
+  layout: OverviewLayout,
+  kind: OverviewCardKind,
+  preferredRow = 0,
+): OverviewLayout {
   if (layout.cards.some((card) => card.kind === kind)) return layout;
   if (layout.cards.length >= OVERVIEW_MAX_CARDS) return layout;
   const definition = OVERVIEW_CARD_DEFINITIONS[kind];
@@ -428,6 +443,7 @@ export function addOverviewCard(layout: OverviewLayout, kind: OverviewCardKind):
     layout.cards,
     definition.defaultWidth,
     definition.defaultHeight,
+    preferredRow,
   );
   const card: OverviewCard = {
     kind,
@@ -438,6 +454,27 @@ export function addOverviewCard(layout: OverviewLayout, kind: OverviewCardKind):
     collapsed: false,
   };
   return { ...layout, cards: sortCards([...layout.cards, card]) };
+}
+
+/** Re-add a removed card with its previous position, size, and collapsed state. */
+export function restoreOverviewCard(layout: OverviewLayout, saved: OverviewCard): OverviewLayout {
+  if (layout.cards.some((card) => card.kind === saved.kind)) return layout;
+  if (layout.cards.length >= OVERVIEW_MAX_CARDS) return layout;
+  const definition = OVERVIEW_CARD_DEFINITIONS[saved.kind];
+  const width = clamp(saved.width, definition.minWidth, OVERVIEW_MAX_WIDTH);
+  const height = clamp(saved.height, definition.minHeight, OVERVIEW_MAX_HEIGHT);
+  const restored: OverviewCard = {
+    kind: saved.kind,
+    x: clamp(saved.x, 0, OVERVIEW_COLUMNS - width),
+    y: clamp(saved.y, 0, OVERVIEW_MAX_Y),
+    width,
+    height,
+    collapsed: saved.collapsed,
+  };
+  return {
+    ...layout,
+    cards: resolveCollisions([...layout.cards, restored], saved.kind),
+  };
 }
 
 export function removeOverviewCard(layout: OverviewLayout, kind: OverviewCardKind): OverviewLayout {
@@ -670,4 +707,44 @@ export function heightRowCapacity(
 
 export function overviewCardSizeLabel(card: Pick<OverviewCard, "width" | "height">): string {
   return `${card.width} × ${card.height}`;
+}
+
+/** Spoken position for the one-based grid cell, e.g. "column 8, row 1". */
+export function overviewCardPositionLabel(card: Pick<OverviewCard, "x" | "y">): string {
+  return `column ${card.x + 1}, row ${card.y + 1}`;
+}
+
+/** Spoken size with explicit units, e.g. "5 columns wide by 7 rows tall". */
+export function overviewCardSizeSentence(card: Pick<OverviewCard, "width" | "height">): string {
+  return `${card.width} columns wide by ${card.height} rows tall`;
+}
+
+/**
+ * Cards other than the primary one whose position, size, or collapsed state
+ * changed between two layouts. Used to announce the ripple of a move, resize,
+ * expand, or collapse in one message instead of reporting only the primary.
+ */
+export function changedOverviewCards(
+  previous: OverviewLayout,
+  next: OverviewLayout,
+  exclude?: OverviewCardKind,
+): OverviewCard[] {
+  const before = new Map(previous.cards.map((card) => [card.kind, card]));
+  return next.cards.filter((card) => {
+    if (card.kind === exclude) return false;
+    const prior = before.get(card.kind);
+    return (
+      !prior ||
+      prior.x !== card.x ||
+      prior.y !== card.y ||
+      prior.width !== card.width ||
+      prior.height !== card.height ||
+      prior.collapsed !== card.collapsed
+    );
+  });
+}
+
+/** Concise count for the "other cards moved" half of a layout announcement. */
+export function otherCardsMovedAnnouncement(count: number): string {
+  return count === 1 ? "1 other card moved." : `${count} other cards moved.`;
 }

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import type { MonthTotal } from "../../../lib/bridge";
 import { formatMoney, monthLabel, monthShortLabel } from "../../../lib/formatting";
 import { ChartTable } from "./ChartTable";
@@ -20,7 +20,13 @@ function monthValue(month: MonthTotal, currency: string): string {
 /**
  * Monthly net spending as columns on a shared zero baseline. Negative months
  * render below the baseline; the current month is hatched and labelled
- * "so far"; the selected month is outlined.
+ * "so far"; the selected month is outlined. A month with no ledger rows draws
+ * a distinct hollow, dashed marker plus a "no data" label instead of looking
+ * like a confirmed $0.00 month.
+ *
+ * The month labels are buttons so every value (or the no-data status) can be
+ * reached with the keyboard or touch. Focusing or tapping one updates the
+ * visible readout; the hidden table keeps the exact rows for assistive tech.
  */
 export function TrendBars({
   months,
@@ -35,7 +41,12 @@ export function TrendBars({
   currency?: string;
   title?: string;
 }) {
+  const [activeMonth, setActiveMonth] = useState<string | null>(null);
   const scale = barScale(months.map((month) => month.netMinor));
+  const active =
+    months.find((month) => month.month === activeMonth) ??
+    months.find((month) => month.month === selectedMonth) ??
+    months[0];
   const ariaLabel =
     months.length === 0
       ? "No monthly trend data."
@@ -68,6 +79,7 @@ export function TrendBars({
               const current = month.month === currentMonth;
               const future = month.month > currentMonth;
               const selected = month.month === selectedMonth;
+              const noData = month.count === 0;
               const className = [
                 "trend-col",
                 current ? "trend-col-current" : "",
@@ -84,8 +96,10 @@ export function TrendBars({
                 >
                   {bar.heightPercent === 0 ? (
                     <span
-                      className="trend-bar trend-bar-zero"
-                      style={{ top: `calc(${scale.zeroPercent}% - 1px)` }}
+                      className={`trend-bar trend-bar-zero${noData ? " trend-bar-no-data" : ""}`}
+                      style={{
+                        top: `calc(${scale.zeroPercent}% - ${noData ? 4 : 1}px)`,
+                      }}
                     />
                   ) : (
                     <span
@@ -102,21 +116,53 @@ export function TrendBars({
               );
             })}
           </div>
-          <div className="trend-labels" aria-hidden="true">
+          <div className="trend-labels">
             {months.map((month) => {
               const current = month.month === currentMonth;
               const selected = month.month === selectedMonth;
+              const noData = month.count === 0;
               return (
-                <span
-                  className={`trend-label${selected ? " trend-label-selected" : ""}`}
+                <button
+                  type="button"
+                  className={`trend-label${selected ? " trend-label-selected" : ""}${
+                    noData ? " trend-label-no-data" : ""
+                  }`}
                   key={month.month}
+                  aria-label={
+                    noData
+                      ? `${monthLabel(month.month)}: No data`
+                      : `${monthLabel(month.month)}: ${monthValue(month, currency)}, ${statusFor(
+                          month,
+                          currentMonth,
+                        )}`
+                  }
+                  onFocus={() => setActiveMonth(month.month)}
+                  onMouseEnter={() => setActiveMonth(month.month)}
+                  onClick={() => setActiveMonth(month.month)}
                 >
-                  {monthShortLabel(month.month)}
-                  {current ? <span className="trend-so-far">so far</span> : null}
-                </span>
+                  <span>{monthShortLabel(month.month)}</span>
+                  {noData ? (
+                    <span className="trend-no-data-label">no data</span>
+                  ) : current ? (
+                    <span className="trend-so-far">so far</span>
+                  ) : null}
+                </button>
               );
             })}
           </div>
+          {active ? (
+            <p className="trend-readout" aria-hidden="true">
+              <span>{monthLabel(active.month)}</span>
+              <span aria-hidden="true"> · </span>
+              <strong>{monthValue(active, currency)}</strong>
+              {active.count === 0 ? null : (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span>{statusFor(active, currentMonth)}</span>
+                </>
+              )}
+            </p>
+          ) : null}
         </div>
       )}
       <ChartTable

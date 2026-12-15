@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { command, type Settings } from "../../lib/bridge";
 import { layoutSignature, normalizeOverviewLayout, type OverviewLayout } from "./overviewLayout";
+import { createOverviewExpansionStore } from "./overviewExpansion";
 
 /** Coalesce a drag or resize burst into one encrypted settings write. */
 const SAVE_DELAY_MS = 180;
@@ -14,7 +15,11 @@ const SAVE_DELAY_MS = 180;
 export function useOverviewLayoutPersistence(
   settings: Settings | null | undefined,
   onSettingsChanged: (settings: Settings) => void,
-): [OverviewLayout, (next: OverviewLayout) => void] {
+): [
+  OverviewLayout,
+  (next: OverviewLayout) => void,
+  ReturnType<typeof createOverviewExpansionStore>,
+] {
   const [layout, setLayout] = useState<OverviewLayout>(() =>
     normalizeOverviewLayout(settings?.overviewLayout),
   );
@@ -23,6 +28,10 @@ export function useOverviewLayoutPersistence(
   const savingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSettingsChangedRef = useRef(onSettingsChanged);
+  // Ephemeral collapse-restore history, owned for the lifetime of the shell.
+  // It survives OverviewView unmounts (view switches) but never enters saved
+  // settings; a fresh session or an outside layout replacement clears it.
+  const expansionRef = useRef(createOverviewExpansionStore());
 
   useEffect(() => {
     onSettingsChangedRef.current = onSettingsChanged;
@@ -38,6 +47,7 @@ export function useOverviewLayoutPersistence(
   useEffect(() => {
     if (pendingRef.current || savingRef.current) return;
     if (layoutSignature(incoming) === layoutSignature(layoutRef.current)) return;
+    expansionRef.current.clear();
     layoutRef.current = incoming;
     setLayout(incoming);
   }, [incoming]);
@@ -96,5 +106,5 @@ export function useOverviewLayoutPersistence(
     };
   }, []);
 
-  return [layout, commit];
+  return [layout, commit, expansionRef.current];
 }

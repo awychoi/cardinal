@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { formatDateShort, formatMoney, parseDateOnly } from "../../../lib/formatting";
-import { estimatedCardBodyHeight, heightRowCapacity } from "../overviewLayout";
+import { estimatedCardBodyHeight } from "../overviewLayout";
 import type { OverviewCardViewProps, UpcomingEntry } from "./types";
-import { useMeasuredHeight } from "./useMeasuredHeight";
+import { useFittedList, useMeasuredContentHeight } from "./useMeasuredHeight";
 
 function addDays(date: string, days: number): string {
   const parsed = parseDateOnly(date);
@@ -25,8 +25,8 @@ export function UpcomingCard({ context, size }: OverviewCardViewProps) {
   const { dashboard, model } = context;
   const { overview } = dashboard;
   const [showAll, setShowAll] = useState(false);
-  const [rootRef, height, width] = useMeasuredHeight<HTMLElement>(
-    estimatedCardBodyHeight(size.rows),
+  const [rootRef, contentHeight] = useMeasuredContentHeight<HTMLElement>(
+    estimatedCardBodyHeight(size.rows) - 40,
   );
 
   const accountById = new Map(overview.accounts.map((account) => [account.accountId, account]));
@@ -35,11 +35,16 @@ export function UpcomingCard({ context, size }: OverviewCardViewProps) {
   );
   const compact = size.heightClass === "short";
   const showStrip = !compact && size.widthClass !== "narrow";
-  const narrowLayout = width > 0 && width < 420;
-  const autoVisible = Math.min(
-    entries.length,
-    narrowLayout ? heightRowCapacity(height, 285, 54, 1) : heightRowCapacity(height, 260, 46, 1),
-  );
+  const showColumns = !compact && contentHeight >= 340;
+  // The list owns the flexible part of the card; the due-foot, disclaimer, and
+  // disclosure stay outside it. A measured row capacity therefore shrinks the
+  // list instead of ever pushing the footer below the card.
+  const [listRef, autoVisible] = useFittedList<HTMLUListElement>({
+    count: entries.length,
+    fallbackListHeight: Math.max(0, estimatedCardBodyHeight(size.rows) - 260),
+    fallbackRowHeight: 46,
+    minRowHeight: 38,
+  });
   const visibleEntries = showAll ? entries : entries.slice(0, autoVisible);
   const dueDays = Array.from({ length: overview.upcoming.windowDays }, (_, index) =>
     addDays(overview.upcoming.asOfDate, index),
@@ -109,9 +114,9 @@ export function UpcomingCard({ context, size }: OverviewCardViewProps) {
         </ol>
       ) : null}
 
-      {visibleEntries.length > 0 ? (
+      {entries.length > 0 ? (
         <>
-          {!compact ? (
+          {showColumns ? (
             <p className="due-columns" aria-hidden="true">
               <span>Due</span>
               <span>Account</span>
@@ -119,7 +124,14 @@ export function UpcomingCard({ context, size }: OverviewCardViewProps) {
               <span>Min due</span>
             </p>
           ) : null}
-          <ul className="due-list" id="upcoming-payment-list" aria-label="Upcoming payments">
+          <ul
+            className={`due-list${showAll ? " is-scrollable" : ""}`}
+            id="upcoming-payment-list"
+            aria-label="Upcoming payments"
+            aria-describedby={showAll ? "upcoming-scroll-hint" : undefined}
+            tabIndex={showAll ? 0 : undefined}
+            ref={listRef}
+          >
             {visibleEntries.map((entry: UpcomingEntry, index) => {
               const account = accountById.get(entry.accountId);
               const balance = account?.currentBalanceMinor ?? null;
@@ -153,6 +165,11 @@ export function UpcomingCard({ context, size }: OverviewCardViewProps) {
               );
             })}
           </ul>
+          {showAll ? (
+            <span className="sr-only" id="upcoming-scroll-hint">
+              Scroll this list to reach every payment.
+            </span>
+          ) : null}
           {entries.length > autoVisible ? (
             <button
               type="button"

@@ -114,7 +114,7 @@ test.describe("wealth view (browser mock)", () => {
     await page.getByRole("button", { name: "Skip setup" }).click();
     await expect(page.getByText("Add your first account.")).toBeVisible();
     await page.getByRole("button", { name: "Add account" }).click();
-    await page.getByRole("button", { name: "Add account manually" }).click();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
     await page.getByLabel("Issuer").fill("Local Bank");
     await page.getByLabel("Display name").fill("Everyday Checking");
     await page.getByLabel("Account type").selectOption("checking");
@@ -141,6 +141,41 @@ test.describe("wealth view (browser mock)", () => {
     await expect(cashSide).toContainText("Not reported");
     await expect(cashSide).not.toContainText("$0.00");
     await expect(page.getByText(/No balance snapshot/).first()).toBeVisible();
+  });
+
+  test("routes the missing-balance Review balances action to editable Settings Accounts", async ({
+    page,
+  }) => {
+    await page.goto("/?mockOnboarding=1&mockAccounts=empty");
+    await page.getByRole("button", { name: "Unlock vault" }).click();
+    await page.getByRole("button", { name: "Skip setup" }).click();
+    await page.getByRole("button", { name: "Add account" }).click();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
+    await page.getByLabel("Issuer").fill("Local Bank");
+    await page.getByLabel("Display name").fill("Unreported Checking");
+    await page.getByLabel("Account type").selectOption("checking");
+    await page.getByRole("button", { name: "Add account", exact: true }).click();
+    await expect(page.getByText("Unreported Checking", { exact: true }).first()).toBeVisible();
+    await openPrimaryView(page, "Overview");
+    await page.getByRole("button", { name: "Expand Needs attention" }).click();
+    await page.getByRole("button", { name: "Review balances" }).click();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: "Accounts", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("tab", { name: "All accounts", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      page.getByText(/edit a manual bank account here or connect its bank/i),
+    ).toBeVisible();
+    await expect(page.locator("#main-content")).toBeFocused();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByText("Unreported Checking", { exact: true }) });
+    await expect(row.getByRole("button", { name: "Edit" })).toBeVisible();
   });
 
   test("keeps the balance sheet readable when the window is narrower", async ({ page }) => {

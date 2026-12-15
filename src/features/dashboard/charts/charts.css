@@ -109,12 +109,14 @@
 }
 
 .ring-total {
+  display: block;
   font-family: var(--font-display);
   font-size: calc(25px * var(--type-scale));
   font-variant-numeric: tabular-nums;
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .ring-caption {
@@ -140,7 +142,13 @@
 }
 
 .ring-body-side {
+  align-items: stretch;
   flex-direction: row;
+  justify-content: center;
+}
+
+.ring-body-side > .ring-visual {
+  align-self: center;
 }
 
 .ring-body > .ring-visual {
@@ -155,28 +163,61 @@
   flex: 1;
   flex-direction: column;
   gap: calc(var(--gap) * 0.6);
+  min-height: 0;
   min-width: 0;
 }
 
+/* Keep the legend adjacent to its values even in very wide cards: the side
+   column stops growing at a readable measure and the leftover width becomes
+   balanced space around the ring + legend cluster. */
 .ring-body-side .ring-side {
+  flex: 1 1 auto;
   justify-content: center;
+  max-width: 400px;
 }
 
 .ring-body-stacked .ring-side {
-  flex: none;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
 }
 
+.ring-side > * {
+  flex: none;
+}
+
 .chart-ring .chart-legend {
+  flex: 1 1 auto;
   grid-template-columns: repeat(var(--legend-columns, 1), minmax(0, 1fr));
+  min-height: 0;
+  overflow: hidden;
+  align-content: center;
 }
 
 .chart-ring .ring-total {
-  font-size: clamp(16px, calc(var(--ring-size, 220px) * 0.17), 64px);
+  font-size: clamp(10px, calc(var(--ring-size, 220px) * 0.17), 64px);
+}
+
+.ring-total-outside {
+  color: var(--text);
+  flex: none;
+  font-family: var(--font-display);
+  font-size: clamp(14px, calc(var(--ring-size, 220px) * 0.12), 36px);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  margin: 0;
+  overflow: visible;
+  white-space: nowrap;
 }
 
 .chart-ring .ring-caption {
   font-size: clamp(9px, calc(var(--ring-size, 220px) * 0.045), 14px);
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Trend */
@@ -234,6 +275,17 @@
   right: 30%;
 }
 
+/* No ledger rows at all: a hollow, dashed marker with its own "no data"
+   label, visibly different from a confirmed net-zero month's solid dash. */
+.trend-bar-no-data {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  border-radius: 2px;
+  height: 8px;
+  left: 26%;
+  right: 26%;
+}
+
 .trend-col-future .trend-bar {
   opacity: 0.3;
 }
@@ -251,14 +303,53 @@
 }
 
 .trend-label {
+  background: transparent;
+  border: 0;
   color: var(--muted);
+  cursor: pointer;
   display: flex;
   flex-direction: column;
+  font-family: inherit;
   font-size: calc(10px * var(--type-scale));
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   min-height: 24px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0;
   text-align: center;
+}
+
+.trend-label > span {
+  max-width: 100%;
+}
+
+.trend-label:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.trend-no-data-label {
+  color: var(--muted);
+  font-size: calc(8px * var(--type-scale));
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.trend-readout {
+  color: var(--muted);
+  font-size: calc(10.5px * var(--type-scale));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.trend-readout strong {
+  color: var(--text);
+  font-weight: 650;
 }
 
 .trend-label-selected {
@@ -269,8 +360,10 @@
 .trend-so-far {
   font-size: calc(8px * var(--type-scale));
   letter-spacing: 0;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
   text-transform: uppercase;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 :root[data-motion="calm"] .ring-slice,

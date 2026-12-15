@@ -1,4 +1,5 @@
 import { formatMoney } from "../../../lib/formatting";
+import { useFittedList } from "../overview/useMeasuredHeight";
 import { ChartTable } from "./ChartTable";
 import type { ChartDatum } from "./chartMath";
 import "./charts.css";
@@ -19,6 +20,19 @@ export function RankedBars({
   currency?: string;
   title?: string;
 }) {
+  // The list is the flexible part of the figure. Capacity is measured from
+  // the real rendered row height and the available list box, and rows outside
+  // it are not rendered at all, so the hidden count always matches the rows
+  // that are actually left out.
+  const [listRef, capacity] = useFittedList<HTMLOListElement>({
+    count: data.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 22,
+    fallbackGap: 8,
+  });
+  const visible = data.slice(0, capacity);
+  const hidden = data.length - visible.length;
+
   return (
     <figure className="chart chart-ranked">
       <figcaption className="chart-heading">{title}</figcaption>
@@ -26,8 +40,8 @@ export function RankedBars({
         <p className="chart-empty">No posted spending this month.</p>
       ) : (
         <>
-          <ol className="ranked-list" aria-label="Spending by category">
-            {data.map((item) => (
+          <ol className="ranked-list" aria-label="Spending by category" ref={listRef}>
+            {visible.map((item) => (
               <li className="ranked-item" key={item.key}>
                 <span className="ranked-label">{item.label}</span>
                 <span className="ranked-track" aria-hidden="true">
@@ -41,6 +55,12 @@ export function RankedBars({
               </li>
             ))}
           </ol>
+          {hidden > 0 ? (
+            <p className="chart-footnote chart-ranked-more">
+              +{hidden} more categor{hidden === 1 ? "y" : "ies"} — make this card taller to see{" "}
+              {hidden === 1 ? "it" : "them"}.
+            </p>
+          ) : null}
           <p className="chart-footnote">
             {refundsMinor < 0
               ? `${formatMoney(totalMinor, currency)} gross · ${formatMoney(

@@ -1,9 +1,8 @@
 import { AccountKindIcon } from "../../../components/AccountKindIcon";
 import { isDepositoryAccount, type AccountCard } from "../../../lib/bridge";
 import { connectionLabel, formatDateShort, formatMoney } from "../../../lib/formatting";
-import { estimatedCardBodyHeight, heightRowCapacity } from "../overviewLayout";
 import type { OverviewCardViewProps, UpcomingEntry } from "./types";
-import { useMeasuredHeight } from "./useMeasuredHeight";
+import { useFittedList } from "./useMeasuredHeight";
 
 function accountTypeLabel(value: string): string {
   switch (value) {
@@ -55,12 +54,9 @@ function glanceDescription(account: AccountCard, due: UpcomingEntry | undefined)
  * summarizing the rest behind "more"; the grouped balance totals stay on the
  * hero card so this one never repeats a total.
  */
-export function AccountsCard({ context, size }: OverviewCardViewProps) {
-  const { dashboard, onAddAccount, onOpenAccounts, onOpenAccount } = context;
+export function AccountsCard({ context }: OverviewCardViewProps) {
+  const { dashboard, readOnly, onAddAccount, onOpenAccounts, onOpenAccount } = context;
   const { overview } = dashboard;
-  const [rootRef, height, width] = useMeasuredHeight<HTMLElement>(
-    estimatedCardBodyHeight(size.rows),
-  );
   const allCashAccounts = overview.accounts.filter((account) =>
     isDepositoryAccount(account.accountType),
   );
@@ -86,21 +82,26 @@ export function AccountsCard({ context, size }: OverviewCardViewProps) {
   const glanceCards = [...allCardAccounts].sort(
     (a, b) => (b.currentBalanceMinor ?? -1) - (a.currentBalanceMinor ?? -1),
   );
-  const limit =
-    size.widthClass !== "wide"
-      ? heightRowCapacity(height, 190, 86, 1)
-      : width > 0 && width < 540
-        ? heightRowCapacity(height, 250, 60, 1)
-        : width > 0 && width < 620
-          ? heightRowCapacity(height, 205, 56, 1)
-          : heightRowCapacity(height, 160, 44, 1);
-  const cashPreview = glanceCash.slice(0, limit);
-  const cardPreview = glanceCards.slice(0, limit);
+  // Each column's list is a flex box below its heading, so a measured row
+  // capacity keeps both columns complete and lets "+N more" match exactly the
+  // rows that were left out. The fallback keeps every row in layout-less tests.
+  const [cashListRef, cashLimit] = useFittedList<HTMLUListElement>({
+    count: glanceCash.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 46,
+  });
+  const [cardListRef, cardLimit] = useFittedList<HTMLUListElement>({
+    count: glanceCards.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 46,
+  });
+  const cashPreview = glanceCash.slice(0, cashLimit);
+  const cardPreview = glanceCards.slice(0, cardLimit);
   const hiddenCash = glanceCash.length - cashPreview.length;
   const hiddenCards = glanceCards.length - cardPreview.length;
 
   return (
-    <section className="accounts-glance" aria-labelledby="glance-title" ref={rootRef}>
+    <section className="accounts-glance" aria-labelledby="glance-title">
       <header className="panel-head">
         <div>
           <h2 id="glance-title">Your accounts</h2>
@@ -123,8 +124,8 @@ export function AccountsCard({ context, size }: OverviewCardViewProps) {
               {nonUsdCashCount > 0 ? ` · ${nonUsdCashCount} other currency` : ""}
             </span>
           </div>
-          {cashPreview.length > 0 ? (
-            <ul className="glance-list">
+          {glanceCash.length > 0 ? (
+            <ul className="glance-list" ref={cashListRef}>
               {cashPreview.map((account) => (
                 <li key={account.accountId}>
                   <button
@@ -167,9 +168,11 @@ export function AccountsCard({ context, size }: OverviewCardViewProps) {
           ) : (
             <div className="glance-empty">
               <p>No cash accounts yet.</p>
-              <button type="button" className="link-button" onClick={onAddAccount}>
-                Add a bank account →
-              </button>
+              {readOnly ? null : (
+                <button type="button" className="link-button" onClick={onAddAccount}>
+                  Add a bank account →
+                </button>
+              )}
             </div>
           )}
           {hiddenCash > 0 ? (
@@ -191,8 +194,8 @@ export function AccountsCard({ context, size }: OverviewCardViewProps) {
               {nonUsdCardCount > 0 ? ` · ${nonUsdCardCount} other currency` : ""}
             </span>
           </div>
-          {cardPreview.length > 0 ? (
-            <ul className="glance-list">
+          {glanceCards.length > 0 ? (
+            <ul className="glance-list" ref={cardListRef}>
               {cardPreview.map((account) => {
                 const due = entries.find((entry) => entry.accountId === account.accountId);
                 return (
@@ -243,9 +246,11 @@ export function AccountsCard({ context, size }: OverviewCardViewProps) {
           ) : (
             <div className="glance-empty">
               <p>No cards tracked.</p>
-              <button type="button" className="link-button" onClick={onAddAccount}>
-                Add a card →
-              </button>
+              {readOnly ? null : (
+                <button type="button" className="link-button" onClick={onAddAccount}>
+                  Add a card →
+                </button>
+              )}
             </div>
           )}
           {hiddenCards > 0 ? (

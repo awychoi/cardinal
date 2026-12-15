@@ -1,6 +1,8 @@
 import { formatMoney, monthLabel } from "../../../lib/formatting";
 import { TrendBars } from "../charts";
+import { estimatedCardBodyHeight } from "../overviewLayout";
 import type { OverviewCardViewProps } from "./types";
+import { useMeasuredContentHeight } from "./useMeasuredHeight";
 
 /**
  * Monthly net trend. Height changes the chart's drawing height and drops the
@@ -10,12 +12,16 @@ export function TrendCard({ context, size, editing }: OverviewCardViewProps) {
   const { dashboard, theme, history, historyLoading, historyError, model } = context;
   const { summary } = dashboard;
   const variant = theme.options.overview.trend;
+  const [rootRef, contentHeight] = useMeasuredContentHeight<HTMLElement>(
+    estimatedCardBodyHeight(size.rows) - 40,
+  );
 
   if (variant === "hidden") {
     return (
       <section
         className="overview-panel wealth-panel overview-trend overview-theme-hidden"
         aria-label="Spending trend"
+        ref={rootRef}
       >
         <p className="eyebrow">Monthly trend</p>
         <p className="chart-empty">
@@ -42,10 +48,14 @@ export function TrendCard({ context, size, editing }: OverviewCardViewProps) {
           : `${Math.abs(model.pacePercent)}% ${
               model.pacePercent < 0 ? "below" : "above"
             } your typical full active month.`;
-  const showSide = size.heightClass !== "short";
+  const showSide = size.heightClass !== "short" && contentHeight >= 260;
 
   return (
-    <section className="overview-panel wealth-panel overview-trend" aria-label="Spending trend">
+    <section
+      className="overview-panel wealth-panel overview-trend"
+      aria-label="Spending trend"
+      ref={rootRef}
+    >
       <div className="trend-summary">
         <div className="trend-summary-lead">
           <span>

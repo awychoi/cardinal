@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { MonthTotal } from "../../../lib/bridge";
 import { TrendBars } from "./TrendBars";
@@ -113,5 +114,35 @@ describe("TrendBars", () => {
     const emptyRow = within(table).getByRole("row", { name: /September 2026/ });
     expect(within(emptyRow).queryByRole("cell", { name: "$0.00" })).not.toBeInTheDocument();
     expect(within(emptyRow).getAllByRole("cell", { name: "—" }).length).toBe(3);
+  });
+
+  it("distinguishes no-data months from confirmed net-zero months and exposes values without hover", async () => {
+    const user = userEvent.setup();
+    const empty = { ...month("2026-08", 0), count: 0 };
+    const zero = month("2026-09", 0);
+    const positive = month("2026-10", 5_000, false);
+    const { container } = render(
+      <TrendBars months={[empty, zero, positive]} selectedMonth="2026-10" currentMonth="2026-10" />,
+    );
+
+    const noDataBars = container.querySelectorAll(".trend-bar-no-data");
+    expect(noDataBars).toHaveLength(1);
+    expect(container.querySelectorAll(".trend-bar-zero:not(.trend-bar-no-data)")).toHaveLength(1);
+    expect(screen.getByText("no data")).toBeInTheDocument();
+
+    const labels = screen.getAllByRole("button");
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toHaveAccessibleName("August 2026: No data");
+    expect(labels[1]).toHaveAccessibleName("September 2026: $0.00 net, Complete");
+    expect(labels[2]).toHaveAccessibleName("October 2026: $50.00 net, So far");
+
+    // Clicking or focusing a month updates a visible readout: no hover needed.
+    await user.click(labels[0]);
+    expect(container.querySelector(".trend-readout")).toHaveTextContent("August 2026");
+    expect(container.querySelector(".trend-readout")).toHaveTextContent("No data");
+
+    await user.click(labels[1]);
+    expect(container.querySelector(".trend-readout")).toHaveTextContent("$0.00 net");
+    expect(container.querySelector(".trend-readout")).not.toHaveTextContent("No data");
   });
 });

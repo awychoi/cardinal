@@ -155,7 +155,9 @@ export function BackupsPanel({
 
   return (
     <section className="panel panel-wide" aria-labelledby="backups-title">
-      <h2 id="backups-title">Backups &amp; recovery</h2>
+      <h2 id="backups-title" tabIndex={-1}>
+        Backups &amp; recovery
+      </h2>
       <p className="fine-print">
         Automatic daily backups are kept (7), plus a few pre-migration and pre-restore copies.
         Losing your passphrase and every backup passphrase makes the data unrecoverable. “Back up

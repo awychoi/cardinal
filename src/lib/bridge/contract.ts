@@ -206,6 +206,20 @@ export function accountTypeLabel(value: string): string {
   }
 }
 
+/** Friendly, capitalized labels for stored source kinds. */
+export function sourceKindLabel(value: string): string {
+  switch (value) {
+    case "demo":
+      return "Demo";
+    case "manual":
+      return "Manual";
+    case "provider":
+      return "Provider";
+    default:
+      return value.length > 0 ? `${value[0]!.toUpperCase()}${value.slice(1)}` : value;
+  }
+}
+
 export const zAccountPayload = z
   .object({
     issuer: z.string().trim().min(1).max(80),

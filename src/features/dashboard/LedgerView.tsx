@@ -806,8 +806,8 @@ export function LedgerView({
           </div>
         </>
       ) : (
-        <div className="table-wrap">
-          <p className="muted">
+        <div className="table-wrap suppliers-panel">
+          <p className="muted suppliers-intro">
             Gross purchases, refunds, and net spend per USD supplier for{" "}
             {monthLabel(dashboard.month)}. Other currencies stay separate. Select a supplier to see
             its transactions.
@@ -866,7 +866,7 @@ export function LedgerView({
               </tbody>
             </table>
           )}
-          <p className="fine-print">
+          <p className="fine-print suppliers-note">
             USD supplier totals reconcile exactly to the eligible USD ledger rows:{" "}
             {formatMoney(dashboard.summary.reconciliation.supplierNetMinor)}.
           </p>

@@ -1,5 +1,6 @@
 import { isDepositoryAccount, type AccountCard } from "../../lib/bridge";
 import { formatMoney } from "../../lib/formatting";
+import { useFittedList } from "./overview/useMeasuredHeight";
 import "./overview.css";
 
 interface UtilizationRow {
@@ -64,7 +65,17 @@ export function UtilizationPanel({
       account.currentBalanceMinor !== null &&
       (account.creditLimitMinor === null || account.creditLimitMinor <= 0),
   ).length;
-  const visibleRows = maxRows === undefined ? rows : rows.slice(0, Math.max(1, maxRows));
+  // Inside the overview card the list flexes under the header and notes, so
+  // the measured box decides how many rows fit. In layout-less tests the
+  // fallback shows every row.
+  const [listRef, fitCount] = useFittedList<HTMLOListElement>({
+    count: rows.length,
+    fallbackListHeight: Number.POSITIVE_INFINITY,
+    fallbackRowHeight: 18,
+    fallbackGap: 9,
+  });
+  const visibleCount = maxRows === undefined ? fitCount : Math.min(fitCount, Math.max(1, maxRows));
+  const visibleRows = rows.slice(0, visibleCount);
   const hiddenRows = rows.length - visibleRows.length;
 
   return (
@@ -91,7 +102,7 @@ export function UtilizationPanel({
           No credit limits reported yet. Utilization appears once a card reports a limit.
         </p>
       ) : (
-        <ol className="utilization-list" aria-label="Utilization by card">
+        <ol className="utilization-list" aria-label="Utilization by card" ref={listRef}>
           {visibleRows.map((row) => (
             <li className="utilization-row" key={row.accountId}>
               <span className="utilization-label">

@@ -1,11 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import {
+  BridgeError,
   isDepositoryAccount,
   type Account,
   type AccountPayload,
   type AccountType,
 } from "../../lib/bridge";
 import { zAccountPayload } from "../../lib/bridge/contract";
+import { currencyExponent, parseCurrencyAmount } from "../../lib/money";
 import { Button } from "../../components/Button";
 
 interface Props {
@@ -51,6 +53,40 @@ const ERROR_ORDER: FieldKey[] = [
   "currentBalance",
   "includeInOverview",
 ];
+
+const SERVER_MONEY_ERROR = "Enter a valid amount, for example 1,234.56.";
+
+/** Client-side money validation that mirrors the backend amount parser. */
+function moneyFieldError(
+  kind: "creditLimit" | "currentBalance",
+  value: string,
+  currency: string,
+): string | null {
+  if (value.trim() === "") return null;
+  const parsed = parseCurrencyAmount(value, currency);
+  if (!parsed.ok) {
+    switch (parsed.reason) {
+      case "empty":
+        return null;
+      case "precision": {
+        const exponent = currencyExponent(currency) ?? 2;
+        return exponent === 0
+          ? `Use a whole ${currency} amount with no decimal places.`
+          : `Use at most ${exponent} decimal places for ${currency}.`;
+      }
+      case "range":
+        return "Enter an amount within the allowed range.";
+      case "unsupported_currency":
+        return "This currency is not supported.";
+      default:
+        return "Enter a valid amount, for example 1,234.56.";
+    }
+  }
+  if (kind === "creditLimit" && parsed.minor <= 0) {
+    return "Credit limit must be greater than zero.";
+  }
+  return null;
+}
 
 /** Translate schema issues into copy a person can act on. */
 function friendlyIssue(key: FieldKey, code: string): string {
@@ -114,6 +150,15 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
     });
   }
 
+  function focusFirstError(next: Errors) {
+    const firstInvalid = ERROR_ORDER.find((key) => Boolean(next[key]));
+    if (!firstInvalid) return;
+    const focusFirst = () => fieldRefs.current[firstInvalid]?.focus();
+    if (typeof window.requestAnimationFrame === "function")
+      window.requestAnimationFrame(focusFirst);
+    else window.setTimeout(focusFirst, 0);
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const candidate = {
@@ -128,26 +173,49 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
       includeInOverview,
     };
     const parsed = zAccountPayload.safeParse(candidate);
+    const next: Errors = {};
     if (!parsed.success) {
-      const next: Errors = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (typeof key === "string" && !(key in next)) {
           next[key as FieldKey] = friendlyIssue(key as FieldKey, issue.code);
         }
       }
+    }
+    const creditLimitError = !depository
+      ? moneyFieldError("creditLimit", creditLimit, currency)
+      : null;
+    if (creditLimitError && !next.creditLimit) next.creditLimit = creditLimitError;
+    const balanceError =
+      depository && canEditBalance
+        ? moneyFieldError("currentBalance", currentBalance, currency)
+        : null;
+    if (balanceError && !next.currentBalance) next.currentBalance = balanceError;
+
+    if (!parsed.success || Object.keys(next).length > 0) {
       setErrors(next);
-      const firstInvalid = ERROR_ORDER.find((key) => Boolean(next[key]));
-      if (firstInvalid) {
-        const focusFirst = () => fieldRefs.current[firstInvalid]?.focus();
-        if (typeof window.requestAnimationFrame === "function")
-          window.requestAnimationFrame(focusFirst);
-        else window.setTimeout(focusFirst, 0);
-      }
+      focusFirstError(next);
       return;
     }
     setErrors({});
-    await onSubmit(parsed.data);
+    try {
+      await onSubmit(parsed.data);
+    } catch (caught) {
+      // The backend remains authoritative. If it rejects a money value that
+      // passed the shared client rules, show it on the field rather than as a
+      // generic banner above the form.
+      if (caught instanceof BridgeError && caught.code === "invalid_input") {
+        const serverErrors: Errors = {};
+        if (!depository) serverErrors.creditLimit = SERVER_MONEY_ERROR;
+        else if (canEditBalance) serverErrors.currentBalance = SERVER_MONEY_ERROR;
+        if (Object.keys(serverErrors).length > 0) {
+          setErrors(serverErrors);
+          focusFirstError(serverErrors);
+          return;
+        }
+      }
+      throw caught;
+    }
   }
 
   return (
@@ -278,6 +346,8 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
             onChange={(event) => {
               setAccountType(event.target.value as AccountPayload["accountType"]);
               clearError("accountType");
+              clearError("creditLimit");
+              clearError("currentBalance");
             }}
             aria-label="Account type"
             aria-required="true"
@@ -359,34 +429,41 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
             </label>
           ) : (
             <p className="fine-print account-balance-note">
-              Balances for linked bank accounts arrive in Rust during sync and cannot be typed here.
+              Current balances come from your bank connection and can’t be typed here.
             </p>
           )
         ) : (
-          <label>
-            <span className="field-label">Credit limit (optional)</span>
-            <input
-              id={FIELD_IDS.creditLimit}
-              ref={(element) => {
-                fieldRefs.current.creditLimit = element;
-              }}
-              value={creditLimit}
-              onChange={(event) => {
-                setCreditLimit(event.target.value);
-                clearError("creditLimit");
-              }}
-              placeholder="12,500.00"
-              inputMode="decimal"
-              aria-label="Credit limit (optional)"
-              aria-invalid={Boolean(errors.creditLimit)}
-              aria-describedby={errors.creditLimit ? `${FIELD_IDS.creditLimit}-error` : undefined}
-            />
-            {errors.creditLimit ? (
-              <span className="field-error" id={`${FIELD_IDS.creditLimit}-error`}>
-                {errors.creditLimit}
-              </span>
-            ) : null}
-          </label>
+          <>
+            <label>
+              <span className="field-label">Credit limit (optional)</span>
+              <input
+                id={FIELD_IDS.creditLimit}
+                ref={(element) => {
+                  fieldRefs.current.creditLimit = element;
+                }}
+                value={creditLimit}
+                onChange={(event) => {
+                  setCreditLimit(event.target.value);
+                  clearError("creditLimit");
+                }}
+                placeholder="12,500.00"
+                inputMode="decimal"
+                aria-label="Credit limit (optional)"
+                aria-invalid={Boolean(errors.creditLimit)}
+                aria-describedby={errors.creditLimit ? `${FIELD_IDS.creditLimit}-error` : undefined}
+              />
+              {errors.creditLimit ? (
+                <span className="field-error" id={`${FIELD_IDS.creditLimit}-error`}>
+                  {errors.creditLimit}
+                </span>
+              ) : null}
+            </label>
+            <p className="fine-print account-balance-note">
+              {initial && initial.sourceKind !== "manual"
+                ? "Card balances come from the linked bank connection and can’t be typed here."
+                : "Card balances come from a linked bank connection. A manual card has no current balance until you link a bank; payment details and statement balances don’t set the current balance."}
+            </p>
+          </>
         )}
       </div>
       <label className="checkbox-row">

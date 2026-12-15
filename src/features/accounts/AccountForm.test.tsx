@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Account } from "../../lib/bridge";
+import { BridgeError, type Account } from "../../lib/bridge";
 import { AccountForm } from "./AccountForm";
 
 function renderForm() {
@@ -120,5 +120,153 @@ describe("AccountForm validation", () => {
       displayName: "Euro Travel (demo)",
       currency: "EUR",
     });
+  });
+});
+
+describe("AccountForm money validation and manual-card disclosure", () => {
+  it("rejects a malformed credit limit inline and then saves a grouped decimal", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm();
+    await user.type(screen.getByLabelText("Issuer"), "Chase");
+    await user.type(screen.getByLabelText("Display name"), "Everyday Card");
+    const limit = screen.getByLabelText("Credit limit (optional)");
+    await user.type(limit, "abc");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(limit).toHaveAttribute("aria-invalid", "true");
+    expect(limit).toHaveAttribute("aria-describedby", "account-credit-limit-error");
+    expect(document.getElementById("account-credit-limit-error")).toHaveTextContent(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await waitFor(() => expect(limit).toHaveFocus());
+    expect(screen.queryByText(/That request was not valid/)).not.toBeInTheDocument();
+
+    await user.clear(limit);
+    await user.type(limit, "1,234.56");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ creditLimit: "1,234.56" });
+  });
+
+  it("rejects a malformed checking balance inline and then saves a plain decimal", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm();
+    await user.type(screen.getByLabelText("Issuer"), "Local Bank");
+    await user.type(screen.getByLabelText("Display name"), "Everyday Checking");
+    await user.selectOptions(screen.getByLabelText("Account type"), "checking");
+    const balance = screen.getByLabelText("Current balance (optional)");
+    await user.type(balance, "12.34.56");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(balance).toHaveAttribute("aria-invalid", "true");
+    expect(balance).toHaveAttribute("aria-describedby", "account-current-balance-error");
+    expect(document.getElementById("account-current-balance-error")).toHaveTextContent(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await waitFor(() => expect(balance).toHaveFocus());
+
+    await user.clear(balance);
+    await user.type(balance, "1234.56");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ currentBalance: "1234.56" });
+  });
+
+  it("rejects excess precision, zero, and out-of-range money values", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm();
+    await user.type(screen.getByLabelText("Issuer"), "Chase");
+    await user.type(screen.getByLabelText("Display name"), "Precision Card");
+    const limit = screen.getByLabelText("Credit limit (optional)");
+    const submit = screen.getByRole("button", { name: "Add account" });
+
+    await user.type(limit, "1.005");
+    await user.click(submit);
+    expect(document.getElementById("account-credit-limit-error")).toHaveTextContent(
+      "Use at most 2 decimal places for USD.",
+    );
+
+    await user.clear(limit);
+    await user.type(limit, "0");
+    await user.click(submit);
+    expect(document.getElementById("account-credit-limit-error")).toHaveTextContent(
+      "Credit limit must be greater than zero.",
+    );
+
+    await user.clear(limit);
+    await user.type(limit, "10000000000000000.00");
+    await user.click(submit);
+    expect(document.getElementById("account-credit-limit-error")).toHaveTextContent(
+      "Enter an amount within the allowed range.",
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("maps a server invalid_input to the Credit limit field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValue(new BridgeError("invalid_input", "One or more values were invalid."));
+    render(<AccountForm submitLabel="Add account" onSubmit={onSubmit} />);
+    await user.type(screen.getByLabelText("Issuer"), "Chase");
+    await user.type(screen.getByLabelText("Display name"), "Provider Rejected");
+    const limit = screen.getByLabelText("Credit limit (optional)");
+    await user.type(limit, "1,234.56");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+
+    await waitFor(() => expect(limit).toHaveAttribute("aria-invalid", "true"));
+    expect(limit).toHaveAttribute("aria-describedby", "account-credit-limit-error");
+    expect(document.getElementById("account-credit-limit-error")).toHaveTextContent(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await waitFor(() => expect(limit).toHaveFocus());
+    expect(screen.queryByText(/That request was not valid/)).not.toBeInTheDocument();
+  });
+
+  it("maps a server invalid_input to the Current balance field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValue(new BridgeError("invalid_input", "One or more values were invalid."));
+    render(<AccountForm submitLabel="Add account" onSubmit={onSubmit} />);
+    await user.type(screen.getByLabelText("Issuer"), "Local Bank");
+    await user.type(screen.getByLabelText("Display name"), "Provider Rejected Bank");
+    await user.selectOptions(screen.getByLabelText("Account type"), "checking");
+    const balance = screen.getByLabelText("Current balance (optional)");
+    await user.type(balance, "1234.56");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+
+    await waitFor(() => expect(balance).toHaveAttribute("aria-invalid", "true"));
+    expect(balance).toHaveAttribute("aria-describedby", "account-current-balance-error");
+    expect(document.getElementById("account-current-balance-error")).toHaveTextContent(
+      "Enter a valid amount, for example 1,234.56.",
+    );
+    await waitFor(() => expect(balance).toHaveFocus());
+  });
+
+  it("discloses that a manual card has no balance until a bank is linked", () => {
+    renderForm();
+    expect(
+      screen.getByText(
+        "Card balances come from a linked bank connection. A manual card has no current balance until you link a bank; payment details and statement balances don’t set the current balance.",
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toMatch(/Rust|src\/themes/);
+  });
+
+  it("describes provider balances without implementation jargon", () => {
+    render(
+      <AccountForm
+        initial={{ ...EUR_ACCOUNT, accountType: "checking", sourceKind: "provider" }}
+        submitLabel="Save changes"
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("Current balances come from your bank connection and can’t be typed here."),
+    ).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toContain("Rust");
   });
 });

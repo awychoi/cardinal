@@ -10,5 +10,6 @@ verification notes live in the local archive and Git history.
 | understand the internals | [ARCHITECTURE.md](../ARCHITECTURE.md) |
 | connect a bank with Plaid | [plaid.md](plaid.md) |
 | back up, restore, or rotate a vault | [backups.md](backups.md) |
+| author or change a visual theme | [themes.md](themes.md) |
 
 `design/` holds only the assets used by the README and the workbench page.

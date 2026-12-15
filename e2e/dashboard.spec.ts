@@ -268,4 +268,52 @@ test.describe("read-only dashboard (browser mock)", () => {
     await page.getByRole("button", { name: "Exit demo" }).first().click();
     await expect(page.getByText(/Your encrypted ledger is locked/)).toBeVisible();
   });
+
+  test("By supplier keeps its intro, table, and footnote inside a padded surface", async ({
+    page,
+  }) => {
+    await openUnlocked(page);
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1100, height: 760 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await openPrimaryView(page, "Overview");
+      await openPrimaryView(page, "Transactions");
+      await expect(page.getByRole("heading", { name: "Transactions", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "By supplier" }).click();
+      await expect(page.getByRole("heading", { name: "By supplier" })).toBeVisible();
+      const metrics = await page.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".suppliers-panel");
+        const intro = document.querySelector<HTMLElement>(".suppliers-intro");
+        const note = document.querySelector<HTMLElement>(".suppliers-note");
+        const table = document.querySelector<HTMLElement>(".suppliers-table");
+        if (!panel || !intro || !note || !table) return null;
+        const panelBox = panel.getBoundingClientRect();
+        const introBox = intro.getBoundingClientRect();
+        const noteBox = note.getBoundingClientRect();
+        const tableBox = table.getBoundingClientRect();
+        const style = getComputedStyle(panel);
+        return {
+          paddingTop: Number.parseFloat(style.paddingTop),
+          backgroundColor: style.backgroundColor,
+          introTopGap: introBox.top - panelBox.top,
+          noteBottomGap: panelBox.bottom - noteBox.bottom,
+          tableInside:
+            tableBox.left >= panelBox.left &&
+            tableBox.right <= panelBox.right &&
+            tableBox.top >= panelBox.top &&
+            tableBox.bottom <= panelBox.bottom,
+          overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        };
+      });
+      expect(metrics).not.toBeNull();
+      expect(metrics!.paddingTop).toBeGreaterThan(8);
+      expect(metrics!.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+      expect(metrics!.introTopGap).toBeGreaterThan(8);
+      expect(metrics!.noteBottomGap).toBeGreaterThan(8);
+      expect(metrics!.tableInside).toBe(true);
+      expect(metrics!.overflowX).toBe(false);
+    }
+  });
 });

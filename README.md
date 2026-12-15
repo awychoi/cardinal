@@ -90,6 +90,7 @@ Enable the repository's secret-scanning hook once per clone:
 - [Architecture overview](ARCHITECTURE.md)
 - [Plaid setup and linking](docs/plaid.md)
 - [Backup and recovery](docs/backups.md)
+- [Theme authoring](docs/themes.md)
 
 ## License
 

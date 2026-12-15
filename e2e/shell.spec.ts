@@ -135,12 +135,18 @@ test.describe("secure shell (browser mock)", () => {
     await expect(page.getByText(/macOS Keychain/)).toBeVisible();
     await page.getByRole("button", { name: "Add an account manually" }).click();
     await expect(page.getByText("Add an account manually.")).toBeVisible();
+    await expect(page.getByText(/Manual cards start without a current balance/)).toBeVisible();
+    await expect(
+      page.getByText(/A manual card has no current balance until you link a bank/),
+    ).toBeVisible();
     await page.getByLabel("Issuer").fill("Chase");
     await page.getByLabel("Display name").fill("Wizard Card");
     await page.getByLabel(/Last four/).fill("1234");
     await page.getByRole("button", { name: "Add account" }).click();
     await expect(page.getByText("Set your reporting timezone.")).toBeVisible();
-    await expect(page.getByText(/Added Wizard Card/)).toBeVisible();
+    await expect(
+      page.getByText(/Added Wizard Card.*manual card has no current balance yet/),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByText("You're all set.")).toBeVisible();
     await page.getByRole("button", { name: "Finish setup" }).click();
@@ -179,7 +185,7 @@ test.describe("secure shell (browser mock)", () => {
     await expect(page.getByText(/no bank is linked yet/)).toBeVisible();
   });
 
-  test("sends Add account from an empty overview to Settings → Accounts", async ({ page }) => {
+  test("sends Add account from an empty overview straight to the create form", async ({ page }) => {
     await page.goto("/?mockOnboarding=1&mockAccounts=empty");
     await page.getByRole("button", { name: "Unlock vault" }).click();
     await expect(page.getByText("Connect your bank.")).toBeVisible();
@@ -196,7 +202,10 @@ test.describe("secure shell (browser mock)", () => {
       "aria-selected",
       "true",
     );
-    await expect(page.getByRole("button", { name: "Add account manually" })).toBeVisible();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
+    await expect(page.locator("#accounts-title")).toBeFocused();
+    await expect(page.locator(".accounts-table")).toHaveCount(0);
+    await expect(page.getByLabel("Issuer")).toBeVisible();
   });
 
   test("manages accounts in settings and archives reversibly", async ({ page }) => {
@@ -256,5 +265,55 @@ test.describe("secure shell (browser mock)", () => {
     await expect(page.getByText(/no recovery if you lose it/i)).toBeVisible();
     await page.getByRole("button", { name: /Create vault/ }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  });
+
+  test("opens demo and normal unlock at the top with the full banner below the header", async ({
+    page,
+  }) => {
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1100, height: 760 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await expect(page.getByText(/Your encrypted ledger is locked/)).toBeVisible();
+      await page.getByRole("button", { name: "Open demo (synthetic data)" }).click();
+      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+      const demo = await page.evaluate(() => {
+        const banner = document.querySelector(".demo-banner")?.getBoundingClientRect();
+        const header = document.querySelector(".header")?.getBoundingClientRect();
+        return {
+          scrollY: window.scrollY,
+          bannerTop: banner?.top ?? 0,
+          bannerBottom: banner?.bottom ?? 0,
+          headerBottom: header?.bottom ?? 0,
+          active: document.activeElement?.id,
+        };
+      });
+      expect(demo.scrollY).toBe(0);
+      expect(demo.bannerTop).toBeGreaterThanOrEqual(demo.headerBottom);
+      expect(demo.bannerBottom).toBeLessThanOrEqual(viewport.height);
+      expect(demo.active).toBe("main-content");
+
+      await page.goto("/");
+      await expect(page.getByText(/Your encrypted ledger is locked/)).toBeVisible();
+      await page.getByRole("button", { name: "Unlock vault" }).click();
+      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+      const unlocked = await page.evaluate(() => {
+        const banner = document.querySelector(".demo-banner")?.getBoundingClientRect();
+        const header = document.querySelector(".header")?.getBoundingClientRect();
+        return {
+          scrollY: window.scrollY,
+          bannerTop: banner?.top ?? 0,
+          bannerBottom: banner?.bottom ?? 0,
+          headerBottom: header?.bottom ?? 0,
+          active: document.activeElement?.id,
+        };
+      });
+      expect(unlocked.scrollY).toBe(0);
+      expect(unlocked.bannerTop).toBeGreaterThanOrEqual(unlocked.headerBottom);
+      expect(unlocked.bannerBottom).toBeLessThanOrEqual(viewport.height);
+      expect(unlocked.active).toBe("main-content");
+    }
   });
 });

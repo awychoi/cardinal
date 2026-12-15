@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { __resetMockBridge, __setMockSettings, __setMockVaultState } from "../mocks/bridge";
 import { archiveMockAccount, createMockAccount, mockAccounts, mockDashboard } from "../mocks/data";
@@ -223,6 +223,37 @@ describe("app shell", () => {
     expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
   });
 
+  it("keeps expansion restore provenance across a view switch and multiple expansions", async () => {
+    const user = await unlock();
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const monthY = () =>
+      document.querySelector<HTMLElement>('[data-card-kind="month-totals"]')?.dataset.cardY;
+
+    expect(monthY()).toBe("20");
+    await user.click(screen.getByRole("button", { name: "Expand Credit utilization" }));
+    expect(monthY()).toBe("25");
+
+    await user.click(within(nav).getByRole("button", { name: "Transactions" }));
+    expect(
+      await screen.findByRole("heading", { name: "Transactions", level: 1 }),
+    ).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Overview" }));
+    expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse Credit utilization" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Credit utilization" }));
+    expect(monthY()).toBe("20");
+
+    // Two expansions collapsing in either order still return the displaced
+    // card to its original row.
+    await user.click(screen.getByRole("button", { name: "Expand Credit utilization" }));
+    await user.click(screen.getByRole("button", { name: "Expand Needs attention" }));
+    expect(monthY()).toBe("25");
+    await user.click(screen.getByRole("button", { name: "Collapse Needs attention" }));
+    await user.click(screen.getByRole("button", { name: "Collapse Credit utilization" }));
+    expect(monthY()).toBe("20");
+  });
+
   it("walks the onboarding wizard by skipping every optional step", async () => {
     __setMockSettings({ onboardingCompleted: false });
     const user = userEvent.setup();
@@ -284,6 +315,171 @@ describe("app shell", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 
+  it("routes every Add account entry point straight into the create form", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    let heading = await screen.findByRole("heading", { name: "Add an account" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: "All accounts" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await user.click(within(primary).getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts", level: 1 });
+    await user.click(screen.getByRole("button", { name: "Add account", exact: true }));
+    heading = await screen.findByRole("heading", { name: "Add an account" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: "All accounts" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
+    await user.click(within(sidebar).getByRole("button", { name: "Add an account" }));
+    heading = await screen.findByRole("heading", { name: "Add an account" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: "All accounts" })).not.toBeInTheDocument();
+  });
+
+  it("opens Add account from the sidebar while Settings is already mounted", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Settings" }));
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    await user.click(within(settingsNav).getByRole("button", { name: "About" }));
+    await screen.findByRole("heading", { name: "About" });
+
+    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
+    await user.click(within(sidebar).getByRole("button", { name: "Add an account" }));
+    const heading = await screen.findByRole("heading", { name: "Add an account" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: "All accounts" })).not.toBeInTheDocument();
+
+    // Consuming the target means a later manual section change sticks.
+    await user.click(within(settingsNav).getByRole("button", { name: "About" }));
+    await screen.findByRole("heading", { name: "About" });
+    await waitFor(() =>
+      expect(within(settingsNav).getByRole("button", { name: "About" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+  });
+
+  it("updates all theme previews when the appearance mode changes", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Settings" }));
+    const previews = () =>
+      Array.from(document.querySelectorAll<HTMLElement>(".theme-preview")).map(
+        (element) => element.style.background,
+      );
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    const light = previews();
+    expect(light).toHaveLength(5);
+
+    const modeGroup = screen.getByRole("group", { name: "Appearance mode" });
+    await user.click(within(modeGroup).getByRole("button", { name: "Dark" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    const dark = previews();
+    expect(dark).not.toEqual(light);
+    for (let index = 0; index < light.length; index += 1) {
+      expect(dark[index]).not.toBe(light[index]);
+    }
+
+    await user.click(within(modeGroup).getByRole("button", { name: "Light" }));
+    await waitFor(() => expect(previews()).toEqual(light));
+  });
+
+  it("confirms Reset demo data from About, stays in About, and hides Reopen demo", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Open demo/ }));
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Settings" }));
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    await user.click(within(settingsNav).getByRole("button", { name: "About" }));
+    await screen.findByRole("heading", { name: "About" });
+    expect(screen.queryByRole("button", { name: "Reopen demo" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset demo data" }));
+    expect(screen.getByText("Reset demo data?")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reset", exact: true })).toHaveFocus(),
+    );
+    await user.click(screen.getByRole("button", { name: "Reset", exact: true }));
+    expect(await screen.findByText("Demo data was recreated.")).toBeInTheDocument();
+    expect(within(settingsNav).getByRole("button", { name: "About" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("heading", { name: "About" })).toBeInTheDocument();
+  });
+
+  it("resets scroll and focuses the heading when switching Settings sections", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Settings" }));
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    const scroll = vi.spyOn(window, "scrollTo");
+
+    scroll.mockClear();
+    await user.click(within(settingsNav).getByRole("button", { name: "Accounts" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Accounts & data" })).toHaveFocus(),
+    );
+    expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+
+    scroll.mockClear();
+    await user.click(within(settingsNav).getByRole("button", { name: "About" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "About" })).toHaveFocus());
+    expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+
+    const events = within(settingsNav).getByRole("button", { name: "Security events" });
+    events.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Security events" })).toHaveFocus(),
+    );
+  });
+
+  it("uses readable labels and no implementation copy on user surfaces", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Settings" }));
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    await user.click(within(settingsNav).getByRole("button", { name: "Appearance" }));
+    await screen.findByRole("heading", { name: "Appearance" });
+    expect(document.body.textContent ?? "").not.toMatch(/src\/themes|Rust/);
+
+    await user.click(within(settingsNav).getByRole("button", { name: "Accounts" }));
+    const table = await screen.findByRole("table", { name: "Your accounts" });
+    expect(within(table).getAllByText("Demo").length).toBeGreaterThan(0);
+    expect(within(table).queryByText("demo")).not.toBeInTheDocument();
+
+    await user.click(within(settingsNav).getByRole("button", { name: "Security events" }));
+    expect((await screen.findAllByText("Vault unlocked")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("unlock_success")).not.toBeInTheDocument();
+  });
+
+  it("labels a checking-account transaction detail as Account rather than Card", async () => {
+    const user = await unlock();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(primary).getByRole("button", { name: "Transactions" }));
+    expect(await screen.findByRole("heading", { name: "Transactions" })).toBeInTheDocument();
+    await user.type(await screen.findByLabelText("Search transactions"), "Pending Coffee");
+    const details = await screen.findByRole(
+      "button",
+      { name: /^View details for Pending Coffee/ },
+      { timeout: 3000 },
+    );
+    await user.click(details);
+    const panel = await screen.findByRole("region", { name: /Pending Coffee/ });
+    await waitFor(() => expect(within(panel).getByText("Account")).toBeInTheDocument());
+    expect(within(panel).queryByText("Card")).not.toBeInTheDocument();
+    expect(await within(panel).findByText("Demo")).toBeInTheDocument();
+  });
+
   it("shows real cipher, KDF, and security events in settings", async () => {
     const user = await unlock();
     await user.click(screen.getByRole("button", { name: "Settings" }));
@@ -292,7 +488,7 @@ describe("app shell", () => {
     expect(screen.getAllByText(/4\.6\.1 community/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Argon2id/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Security events" }));
-    expect((await screen.findAllByText(/unlock success/i)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Vault unlocked")).length).toBeGreaterThan(0);
     expect(document.querySelector("input[type='password']")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("correct horse");
     expect(document.body.textContent ?? "").not.toContain("sentinel");

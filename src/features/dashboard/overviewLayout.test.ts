@@ -3,6 +3,7 @@ import { getTheme } from "../../theme";
 import {
   addOverviewCard,
   availableOverviewCardKinds,
+  changedOverviewCards,
   DEFAULT_OVERVIEW_LAYOUT,
   defaultOverviewLayout,
   heightRowCapacity,
@@ -10,8 +11,11 @@ import {
   moveOverviewCardBy,
   moveOverviewCardTo,
   normalizeOverviewLayout,
+  otherCardsMovedAnnouncement,
   OVERVIEW_CARD_ORDER,
   overviewCardSize,
+  overviewCardPositionLabel,
+  overviewCardSizeSentence,
   removeOverviewCard,
   resizeOverviewCard,
   setOverviewCardCollapsed,
@@ -103,8 +107,8 @@ describe("overview layout", () => {
       ],
     });
     expect(layout.cards).toEqual([
-      { kind: "summary", x: 0, y: 0, width: 12, height: 3, collapsed: true },
-      { kind: "accounts", x: 7, y: 1, width: 5, height: 4, collapsed: false },
+      { kind: "summary", x: 0, y: 0, width: 12, height: 4, collapsed: true },
+      { kind: "accounts", x: 7, y: 1, width: 5, height: 6, collapsed: false },
       { kind: "trend", x: 5, y: 14, width: 7, height: 5, collapsed: false },
     ]);
   });
@@ -131,6 +135,13 @@ describe("overview layout", () => {
     const removed = removeOverviewCard(added, "top-merchants");
     expect(kinds(removed)).toEqual(kinds(base));
     expect(removeOverviewCard(removed, "top-merchants")).toBe(removed);
+  });
+
+  it("places a newly added card near the requested row when the grid has room there", () => {
+    const layout = layoutOf([card("net-position", 0, 0, 12, 2), card("summary", 0, 20, 12, 2)]);
+    expect(position(addOverviewCard(layout, "pace"), "pace")?.y).toBe(2);
+    expect(position(addOverviewCard(layout, "pace", 8), "pace")?.y).toBe(8);
+    expect(position(addOverviewCard(layout, "pace", 99), "pace")?.y).toBe(22);
   });
 
   it("moves cards anywhere on the grid and pushes colliding cards down", () => {
@@ -184,7 +195,7 @@ describe("overview layout", () => {
     });
 
     const minimum = resizeOverviewCard(base, "summary", "nw", 100, 100);
-    expect(position(minimum, "summary")).toEqual({ x: 3, y: 4, width: 4, height: 3 });
+    expect(position(minimum, "summary")).toEqual({ x: 3, y: 3, width: 4, height: 4 });
     expect(resizeOverviewCard(base, "summary", "se", 0, 0)).toBe(base);
   });
 
@@ -253,5 +264,25 @@ describe("overview layout", () => {
     expect(isOverviewCardHiddenByTheme("trend", hidden)).toBe(true);
     expect(isOverviewCardHiddenByTheme("summary", hidden)).toBe(false);
     expect(OVERVIEW_CARD_ORDER.length).toBeGreaterThan(9);
+  });
+
+  it("reports which other cards moved and formats position and size for speech", () => {
+    const base = layoutOf([card("net-position", 0, 0, 6, 4), card("summary", 6, 0, 6, 4)]);
+    const next = moveOverviewCardTo(base, "summary", 0, 0);
+    expect(changedOverviewCards(base, next, "summary").map((item) => [item.kind, item.y])).toEqual([
+      ["net-position", 4],
+    ]);
+    expect(otherCardsMovedAnnouncement(1)).toBe("1 other card moved.");
+    expect(otherCardsMovedAnnouncement(6)).toBe("6 other cards moved.");
+    expect(overviewCardPositionLabel({ x: 7, y: 0 })).toBe("column 8, row 1");
+    expect(overviewCardSizeSentence({ width: 5, height: 7 })).toBe("5 columns wide by 7 rows tall");
+  });
+
+  it("fits more rows when the measured row height is smaller than the old hardcoded one", () => {
+    // A 4x3 card body with room for 344px of usable list used to assume 48px
+    // rows and show only four; real ranked rows are ~34px and fit six.
+    expect(heightRowCapacity(344, 120, 48, 1)).toBe(4);
+    expect(heightRowCapacity(344, 120, 34, 1)).toBe(6);
+    expect(heightRowCapacity(344, 120, 34, 1)).toBeGreaterThan(heightRowCapacity(344, 120, 48, 1));
   });
 });

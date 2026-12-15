@@ -93,7 +93,9 @@ export function MerchantRulesPanel({ onChanged }: { onChanged: () => void }) {
 
   return (
     <section className="panel panel-wide" aria-labelledby="rules-title">
-      <h2 id="rules-title">Merchant rules</h2>
+      <h2 id="rules-title" tabIndex={-1}>
+        Merchant rules
+      </h2>
       <p className="fine-print">
         Rules merge display labels and can assign a category. They never merge transaction records,
         and your override still wins.

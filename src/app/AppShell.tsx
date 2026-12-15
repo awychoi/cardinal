@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   command,
   type AppInfo,
@@ -16,6 +16,7 @@ import { useOverviewLayoutPersistence } from "../features/dashboard/useOverviewL
 import {
   SettingsView,
   type AccountsTabId,
+  type SettingsNavigationTarget,
   type SettingsSectionId,
 } from "../features/settings/SettingsView";
 import { BrandLogo } from "../components/BrandLogo";
@@ -140,12 +141,12 @@ export function AppShell({
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
-  const [settingsTarget, setSettingsTarget] = useState<{
-    section: SettingsSectionId;
-    accountsTab?: AccountsTabId;
-  } | null>(null);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsNavigationTarget | null>(null);
+  const settingsRequestId = useRef(0);
+  // Set while a view switch to Settings is only there to open Add account.
+  const skipMainFocusForView = useRef(false);
   const [liveMessage, setLiveMessage] = useState("");
-  const [overviewLayout, setOverviewLayout] = useOverviewLayoutPersistence(
+  const [overviewLayout, setOverviewLayout, overviewExpansion] = useOverviewLayoutPersistence(
     vault.settings,
     onSettingsChanged,
   );
@@ -171,8 +172,12 @@ export function AppShell({
     if (previousView.current === view) return;
     previousView.current = view;
     setLiveMessage(VIEWS.find((item) => item.id === view)?.label ?? view);
+    // An explicit Add account request focuses the create form's own heading;
+    // don't steal it back to the main landmark in the same frame.
+    const skipMainFocus = view === "settings" && skipMainFocusForView.current;
+    skipMainFocusForView.current = false;
     const focusMain = () => {
-      mainRef.current?.focus({ preventScroll: true });
+      if (!skipMainFocus) mainRef.current?.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: "auto" });
     };
     if (typeof window.requestAnimationFrame === "function") {
@@ -196,6 +201,12 @@ export function AppShell({
       `${monthLabel(nextMonth)}${nextMonth === dashboard?.currentMonth ? ", current month" : ""}`,
     );
   }, [dashboard?.month, dashboard?.currentMonth]);
+
+  // Collapse-restore history belongs to one unlocked session. A demo reset or
+  // session handoff must not let an old expansion restore cards unexpectedly.
+  useEffect(() => {
+    overviewExpansion.clear();
+  }, [overviewExpansion, sessionNonce]);
 
   useEffect(() => {
     if (demo) {
@@ -240,13 +251,29 @@ export function AppShell({
     setView("transactions");
   }
 
-  function openSettings(section: SettingsSectionId, accountsTab?: AccountsTabId) {
-    setSettingsTarget({ section, ...(accountsTab ? { accountsTab } : {}) });
+  const consumeSettingsTarget = useCallback(() => setSettingsTarget(null), []);
+
+  function openSettings(
+    section: SettingsSectionId,
+    accountsTab?: AccountsTabId,
+    options?: { createAccount?: boolean },
+  ) {
+    settingsRequestId.current += 1;
+    skipMainFocusForView.current = Boolean(options?.createAccount);
+    setSettingsTarget({
+      section,
+      ...(accountsTab ? { accountsTab } : {}),
+      ...(options?.createAccount ? { createAccount: true } : {}),
+      requestId: settingsRequestId.current,
+    });
     setView("settings");
   }
 
   function addAccount() {
-    openSettings("accounts", "accounts");
+    // Demo accounts are read-only: no enabled action should land on a
+    // Settings Accounts page without an add form.
+    if (demo) return;
+    openSettings("accounts", "accounts", { createAccount: true });
   }
 
   const connections = syncStatus?.connections ?? [];
@@ -521,9 +548,13 @@ export function AppShell({
           </>
         )}
       </div>
-      <button type="button" className="side-add" onClick={addAccount}>
-        <span aria-hidden="true">+</span> Add an account
-      </button>
+      {demo ? (
+        <p className="side-add-note">Demo accounts are read-only.</p>
+      ) : (
+        <button type="button" className="side-add" onClick={addAccount}>
+          <span aria-hidden="true">+</span> Add an account
+        </button>
+      )}
     </div>
   ) : (
     <div className="side-net side-net-loading" aria-hidden="true">
@@ -775,9 +806,11 @@ export function AppShell({
                 dashboard={dashboard}
                 theme={theme}
                 mode={mode}
+                readOnly={demo}
                 onAddAccount={addAccount}
                 onOpenAccounts={() => setView("accounts")}
                 onOpenSettings={() => openSettings("accounts", "connections")}
+                onOpenSettingsAccounts={() => openSettings("accounts", "accounts")}
                 onOpenTransactions={() => setView("transactions")}
                 onOpenAccount={filterAccount}
                 dismissedMissingBalance={missingBalanceDismissed}
@@ -785,11 +818,13 @@ export function AppShell({
                 onRestoreMissingBalance={restoreMissingBalance}
                 overviewLayout={overviewLayout}
                 onOverviewLayoutChange={setOverviewLayout}
+                expansionStore={overviewExpansion}
               />
             ) : view === "accounts" ? (
               <AccountsView
                 dashboard={dashboard}
                 theme={theme}
+                readOnly={demo}
                 onFilterAccount={filterAccount}
                 onAddAccount={addAccount}
               />
@@ -806,8 +841,9 @@ export function AppShell({
               />
             ) : (
               <SettingsView
-                key={`${vault.mode}-${sessionNonce}`}
                 vault={vault}
+                mode={mode}
+                sessionNonce={sessionNonce}
                 onSettingsChanged={onSettingsChanged}
                 onLock={onLock}
                 onAccountsChanged={() => setRefresh((value) => value + 1)}
@@ -816,8 +852,8 @@ export function AppShell({
                 demo={demo}
                 onOpenDemo={onOpenDemo}
                 onResetDemo={onResetDemo}
-                initialSection={settingsTarget?.section}
-                initialAccountsTab={settingsTarget?.accountsTab}
+                target={settingsTarget}
+                onTargetConsumed={consumeSettingsTarget}
               />
             )
           ) : (

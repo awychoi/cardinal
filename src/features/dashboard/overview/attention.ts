@@ -20,12 +20,15 @@ export function buildAttentionItems({
   dismissedMissingBalance,
   onOpenSettings,
   onOpenAccounts,
+  onOpenSettingsAccounts,
 }: {
   dashboard: Dashboard;
   model: WealthModel;
   dismissedMissingBalance: boolean;
   onOpenSettings: () => void;
   onOpenAccounts: () => void;
+  /** Settings → Accounts, where a manual bank balance can be edited. */
+  onOpenSettingsAccounts: () => void;
 }): AttentionItem[] {
   const { summary, overview } = dashboard;
   const includedAccounts = overview.accounts.filter((account) => account.included);
@@ -59,9 +62,10 @@ export function buildAttentionItems({
     attention.push({
       id: "missing",
       title: `${model.missingBalances} account${model.missingBalances === 1 ? " is" : "s are"} missing a balance`,
-      detail: "A missing balance is not the same as $0.00.",
+      detail:
+        "Edit a manual bank account in Settings → Accounts, or connect its bank. A missing balance is not $0.00.",
       actionLabel: "Review balances",
-      onAction: onOpenAccounts,
+      onAction: onOpenSettingsAccounts,
     });
   }
   if (overview.upcoming.unknownAmountCount > 0) {

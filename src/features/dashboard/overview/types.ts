@@ -24,6 +24,8 @@ export interface OverviewCardContext {
   topSignal: TopCategorySignal | null;
   attention: AttentionItem[];
   dismissedMissingBalance: boolean;
+  /** Demo ledgers are read-only, so add-account links are hidden. */
+  readOnly: boolean;
   onAddAccount: () => void;
   onOpenAccounts: () => void;
   onOpenSettings: () => void;

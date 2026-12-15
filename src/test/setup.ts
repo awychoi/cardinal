@@ -9,5 +9,6 @@ vi.stubEnv("VITE_MOCK_BRIDGE", "1");
 // Node-environment suites share this setup file and have no DOM to patch.
 if (typeof window !== "undefined" && typeof HTMLElement !== "undefined") {
   window.scrollTo = () => {};
+  window.scrollBy = () => {};
   HTMLElement.prototype.scrollIntoView = () => {};
 }

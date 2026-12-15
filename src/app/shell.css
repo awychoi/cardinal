@@ -245,6 +245,14 @@
   background: var(--accent-soft);
 }
 
+.side-add-note {
+  margin: 5px 0 0;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
 .side-net-loading {
   min-height: 118px;
   gap: 8px;
@@ -294,7 +302,15 @@
   box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
+/* A solid inverse pill: --on-accent against --accent is checked at >= 4.5:1
+   for every theme and mode, unlike the old 16% tint over accent. */
 .side-nav-item-active .nav-count {
+  background: var(--on-accent);
+  color: var(--accent);
+}
+
+/* Arcade's existing active badge already clears contrast; keep its styling. */
+:root[data-skin="arcade"] .side-nav-item-active .nav-count {
   background: color-mix(in srgb, var(--on-accent) 16%, transparent);
   color: var(--on-accent);
 }
@@ -559,6 +575,11 @@
 }
 
 .nav-item-active .nav-count {
+  background: var(--on-accent);
+  color: var(--accent);
+}
+
+:root[data-skin="arcade"] .nav-item-active .nav-count {
   background: color-mix(in srgb, var(--on-accent) 16%, transparent);
   color: var(--on-accent);
 }

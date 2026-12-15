@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { openAccountsTab, openLocked, openSettingsSection, openUnlocked } from "./helpers";
+import {
+  openAccountsTab,
+  openLocked,
+  openPrimaryView,
+  openSettingsSection,
+  openUnlocked,
+} from "./helpers";
 
 test.describe("settings sections (browser mock)", () => {
   test("renders one section at a time and keeps controls reachable", async ({ page }) => {
@@ -110,5 +116,152 @@ test.describe("settings sections (browser mock)", () => {
     await expect(page.getByRole("tab", { name: "All accounts", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Bank connections", exact: true })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "CSV import", exact: true })).toHaveCount(0);
+  });
+
+  test("sidebar Add account opens the create form while Settings is already mounted", async ({
+    page,
+  }) => {
+    await openUnlocked(page);
+    await openSettingsSection(page, "Appearance");
+    const sidebarAdd = page.locator(".side-add");
+    await sidebarAdd.click();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
+    await expect(page.locator("#accounts-title")).toBeFocused();
+    await expect(page.getByRole("tab", { name: "All accounts", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.locator(".accounts-table")).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await page.getByRole("tab", { name: "Bank connections", exact: true }).click();
+    await sidebarAdd.click();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
+    await expect(page.locator("#accounts-title")).toBeFocused();
+    await expect(page.getByRole("tab", { name: "All accounts", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    // Repeated activation from the list opens the form again, and a manual
+    // section change afterwards is not pulled back by the consumed target.
+    await sidebarAdd.click();
+    await expect(page.locator("#accounts-title")).toHaveText("Add an account");
+    await expect(page.locator("#accounts-title")).toBeFocused();
+    const settingsNav = page.getByRole("navigation", { name: "Settings sections" });
+    await settingsNav.getByRole("button", { name: "About", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
+    await expect(settingsNav.getByRole("button", { name: "About", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  test("demo mode exposes no enabled Add-account action on Overview, Accounts, or the sidebar", async ({
+    page,
+  }) => {
+    await openLocked(page);
+    await page.getByRole("button", { name: /Open demo/ }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add account", exact: true })).toHaveCount(0);
+    await expect(page.locator(".side-add")).toHaveCount(0);
+    await expect(page.locator(".side-add-note")).toHaveText("Demo accounts are read-only.");
+
+    await openPrimaryView(page, "Accounts");
+    await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Add account|Add a bank account|Add a card/ }),
+    ).toHaveCount(0);
+    await expect(page.locator(".accounts-readonly-note")).toBeVisible();
+  });
+
+  test("theme previews follow the appearance mode without selecting a theme", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await openUnlocked(page);
+    await openSettingsSection(page, "Appearance");
+    const modeGroup = page.getByRole("group", { name: "Appearance mode" });
+    await modeGroup.getByRole("button", { name: "System" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    const previews = page.locator(".theme-preview");
+    const backgrounds = () =>
+      previews.evaluateAll((elements) =>
+        elements.map((element) => getComputedStyle(element).backgroundColor),
+      );
+    const light = await backgrounds();
+    expect(light).toHaveLength(5);
+
+    await modeGroup.getByRole("button", { name: "Dark" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    const dark = await backgrounds();
+    expect(dark).toHaveLength(5);
+    for (let index = 0; index < light.length; index += 1) {
+      expect(dark[index]).not.toBe(light[index]);
+    }
+
+    await modeGroup.getByRole("button", { name: "Light" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    expect(await backgrounds()).toEqual(light);
+
+    // A live OS preference change resolves system mode and repaints previews.
+    await modeGroup.getByRole("button", { name: "System" }).click();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    expect(await backgrounds()).toEqual(dark);
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    expect(await backgrounds()).toEqual(light);
+  });
+
+  test("Settings section changes reset scroll and focus the new heading", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 760 });
+    await openUnlocked(page);
+    await openSettingsSection(page, "Accounts");
+    await expect(page.locator("#accounts-hub-title")).toBeFocused();
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+
+    const settingsNav = page.getByRole("navigation", { name: "Settings sections" });
+    await settingsNav.getByRole("button", { name: "About", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator("#about-title")).toBeFocused();
+    const headingBox = await page.locator("#about-title").boundingBox();
+    const headerBox = await page.locator(".header").boundingBox();
+    expect(headingBox?.y ?? 0).toBeGreaterThanOrEqual(
+      (headerBox?.y ?? 0) + (headerBox?.height ?? 0),
+    );
+
+    await settingsNav.getByRole("button", { name: "Accounts", exact: true }).click();
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const eventsButton = settingsNav.getByRole("button", { name: "Security events", exact: true });
+    await eventsButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#events-title")).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("Reset demo data from About confirms, stays in About, and offers no Reopen demo", async ({
+    page,
+  }) => {
+    await openLocked(page);
+    await page.getByRole("button", { name: /Open demo/ }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settingsNav = page.getByRole("navigation", { name: "Settings sections" });
+    await settingsNav.getByRole("button", { name: "About", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reopen demo" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Reset demo data" }).click();
+    await expect(page.getByText("Reset demo data?")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(page.getByText("Demo data was recreated.")).toBeVisible();
+    await expect(settingsNav.getByRole("button", { name: "About", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reset demo data" })).toBeFocused();
   });
 });

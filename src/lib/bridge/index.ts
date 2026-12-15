@@ -124,5 +124,5 @@ export type {
   PlaidVerificationReport,
   AccountType,
 } from "./contract";
-export { isDepositoryAccount, accountTypeLabel } from "./contract";
+export { isDepositoryAccount, accountTypeLabel, sourceKindLabel } from "./contract";
 export const _internals = { z } as const;

@@ -1,8 +1,8 @@
 import { brandMarkFor } from "../../../brand/logos";
 import { formatMoney } from "../../../lib/formatting";
-import { estimatedCardBodyHeight, heightRowCapacity } from "../overviewLayout";
+import { estimatedCardBodyHeight } from "../overviewLayout";
 import type { OverviewCardViewProps } from "./types";
-import { useMeasuredHeight } from "./useMeasuredHeight";
+import { useFittedList, useMeasuredContentHeight } from "./useMeasuredHeight";
 
 /**
  * The plain-language summary. Its height sets how many observations fit;
@@ -10,15 +10,31 @@ import { useMeasuredHeight } from "./useMeasuredHeight";
  */
 export function SummaryCard({ context, size }: OverviewCardViewProps) {
   const { mode, readItems, topSignal, onEditOverview } = context;
-  const [rootRef, height] = useMeasuredHeight<HTMLElement>(estimatedCardBodyHeight(size.rows));
-  const itemCount = Math.min(readItems.length, heightRowCapacity(height, 200, 58, 1));
+  const fallbackContent = estimatedCardBodyHeight(size.rows) - 44;
+  const [rootRef, contentHeight] = useMeasuredContentHeight<HTMLElement>(fallbackContent);
+  // The read list is the one section that always stays. Supporting sections
+  // drop away at measured heights where they would push the foot or signal
+  // outside the card.
+  const showSignal = contentHeight >= 230;
+  const showFoot = contentHeight >= 330;
+  const fallbackListHeight = Math.max(
+    0,
+    fallbackContent -
+      47 -
+      (showSignal ? 81 : 0) -
+      (showFoot ? 61 : 0) -
+      12 * (1 + (showSignal ? 1 : 0) + (showFoot ? 1 : 0)),
+  );
+  const [listRef, itemCount] = useFittedList<HTMLOListElement>({
+    count: readItems.length,
+    fallbackListHeight,
+    fallbackRowHeight: 52,
+  });
   const visibleItems = readItems.slice(0, itemCount);
-  const short = size.heightClass === "short";
-  const showSignal = !short;
-  const showFoot = !short;
+  const hiddenCount = readItems.length - visibleItems.length;
 
   return (
-    <aside className="quick-read" aria-labelledby="quick-read-title" ref={rootRef}>
+    <section className="quick-read" aria-labelledby="quick-read-title" ref={rootRef}>
       <div className="quick-read-head">
         <span className="quick-read-mark" aria-hidden="true">
           <img src={brandMarkFor(mode)} alt="" draggable={false} />
@@ -28,7 +44,7 @@ export function SummaryCard({ context, size }: OverviewCardViewProps) {
           <p>Based on balances and posted activity</p>
         </div>
       </div>
-      <ol className="quick-read-list">
+      <ol className="quick-read-list" ref={listRef}>
         {visibleItems.map((item, index) => (
           <li key={`${index}-${item.slice(0, 12)}`}>
             <span className="quick-read-number" aria-hidden="true">
@@ -38,6 +54,12 @@ export function SummaryCard({ context, size }: OverviewCardViewProps) {
           </li>
         ))}
       </ol>
+      {hiddenCount > 0 ? (
+        <p className="fine-print quick-read-more">
+          +{hiddenCount} more observation{hiddenCount === 1 ? "" : "s"} — make this card taller to
+          see {hiddenCount === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
       {showSignal ? (
         <div className="quick-read-signal">
           <div className="quick-read-signal-head">
@@ -86,6 +108,6 @@ export function SummaryCard({ context, size }: OverviewCardViewProps) {
           </div>
         </div>
       ) : null}
-    </aside>
+    </section>
   );
 }

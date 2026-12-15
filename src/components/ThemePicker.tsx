@@ -2,8 +2,7 @@ import { THEMES } from "../theme";
 import type { ThemeMode } from "../theme/schema";
 
 /**
- * Theme picker. Everything it shows comes from the theme documents, so a new
- * file in src/themes appears here with no code change.
+ * Theme picker. Everything it shows comes from the bundled theme documents.
  */
 export function ThemePicker({
   value,
@@ -58,10 +57,6 @@ export function ThemePicker({
           );
         })}
       </div>
-      <p className="fine-print">
-        Themes are data files in <code>src/themes</code>. Add one and rebuild the app; it appears
-        here.
-      </p>
     </>
   );
 }

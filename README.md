@@ -1,8 +1,6 @@
 <img src="docs/design/cardinal-lockup-dark-panel.svg" alt="Cardinal — encrypted personal finance app for macOS" width="320">
 
-An open-source, encrypted personal finance app for macOS. It brings bank accounts and credit cards
-into one bank-first balance sheet, tracks calendar-month spending, and keeps everything on the Mac —
-no account, no cloud, no telemetry.
+An open-source, encrypted personal finance app for macOS. Import accounts or connect via Plaid to aggregate all transactions in one place, across all accounts. Monitor due dates, review expenses all in one place.
 
 Built with Tauri 2, React, TypeScript, Rust, and SQLCipher.
 
@@ -10,21 +8,6 @@ Early and experimental: interfaces and storage formats can change.
 
 ![Cardinal overview in the Arcade theme, dark mode, showing net position, cash and card balances, a plain-language summary, and upcoming card payments for synthetic demo data](docs/design/app-arcade-overview-dark.png)
 
-## What it does
-
-- A bank-first balance sheet: cash, card debt, available credit, and a net position that stay current
-  regardless of the month you're viewing.
-- A customizable overview: edit the layout to drag cards into any snapped grid cell, resize from
-  any corner, collapse, add, remove, or tidy up cards — net position, summary, accounts, payments,
-  category mix, trend, utilization, month totals, top categories and merchants, spending pace, and
-  other currencies. Cards reveal more detail as they grow, and positions and sizes are saved in
-  encrypted settings across themes and relaunches.
-- Calendar-month spending across credit cards and bank accounts, kept separate from statement cycles.
-- An encrypted ledger, unlocked with a passphrase typed into a native macOS sheet — never stored.
-- Plaid links credit and depository accounts. Manual bank accounts accept a point-in-time cash
-  balance.
-- One active Plaid Item per institution, so a duplicate cannot consume another Trial Item.
-  **Update**/**Reconnect** reuses the existing Item.
 
 ## Requirements
 

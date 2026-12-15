@@ -697,6 +697,8 @@ mod tests {
             version: 1,
             cards: vec![crate::storage::settings::OverviewCard {
                 kind: "trend".into(),
+                x: 2,
+                y: 3,
                 width: 8,
                 height: 6,
                 collapsed: false,
@@ -712,6 +714,8 @@ mod tests {
         let layout = loaded.overview_layout.expect("overview layout persisted");
         assert_eq!(layout.cards.len(), 1);
         assert_eq!(layout.cards[0].kind, "trend");
+        assert_eq!(layout.cards[0].x, 2);
+        assert_eq!(layout.cards[0].y, 3);
         assert_eq!(layout.cards[0].width, 8);
     }
 

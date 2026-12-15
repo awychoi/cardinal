@@ -58,15 +58,26 @@ export const zNavigation = z.enum(["sidebar", "topbar"]);
 export const zOverviewCard = z
   .object({
     kind: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    x: z.number().int().min(0).max(11).optional(),
+    y: z.number().int().min(0).max(512).optional(),
     width: z.number().int().min(1).max(12),
     height: z.number().int().min(1).max(12),
     collapsed: z.boolean(),
   })
-  .strict();
+  .strict()
+  .superRefine((card, context) => {
+    if (card.x !== undefined && card.x + card.width > 12) {
+      context.addIssue({
+        code: "custom",
+        message: "Card exceeds the twelve-column overview grid.",
+        path: ["x"],
+      });
+    }
+  });
 
 export const zOverviewLayout = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     cards: z.array(zOverviewCard).max(24),
   })
   .strict();

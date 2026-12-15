@@ -9,13 +9,15 @@ import {
 import {
   findOverviewCardDefinition,
   isOverviewCardHiddenByTheme,
-  isOverviewCardKind,
+  moveOverviewCardBy,
+  moveOverviewCardTo,
   OVERVIEW_COLUMNS,
-  OVERVIEW_MAX_HEIGHT,
-  OVERVIEW_MAX_WIDTH,
   OVERVIEW_ROW_HEIGHT,
   overviewCardSize,
+  resizeOverviewCard,
+  setOverviewCardCollapsed,
   type OverviewCard,
+  type OverviewCardCorner,
   type OverviewCardKind,
   type OverviewLayout,
 } from "../overviewLayout";
@@ -32,10 +34,6 @@ import { TrendCard } from "./TrendCard";
 import { UpcomingCard } from "./UpcomingCard";
 import { UtilizationCard } from "./UtilizationCard";
 import type { OverviewCardContext, OverviewCardViewProps } from "./types";
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 function GripIcon() {
   return (
@@ -64,6 +62,31 @@ function ChevronIcon({ collapsed }: { collapsed: boolean }) {
     </svg>
   );
 }
+
+function CornerIcon({ corner }: { corner: OverviewCardCorner }) {
+  // The base glyph points along the bottom-left / top-right diagonal. Rotating
+  // it covers the other diagonal for the top-left and bottom-right handles.
+  const rotated = corner === "nw" || corner === "se";
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden="true"
+      style={rotated ? { transform: "rotate(90deg)" } : undefined}
+    >
+      <path d="M4 12 12 4M4 8v4h4M8 4h4v4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const CORNERS: Array<{ corner: OverviewCardCorner; label: string }> = [
+  { corner: "nw", label: "top left" },
+  { corner: "ne", label: "top right" },
+  { corner: "sw", label: "bottom left" },
+  { corner: "se", label: "bottom right" },
+];
 
 function cardContent(
   card: OverviewCard,
@@ -102,45 +125,31 @@ function cardContent(
   }
 }
 
-interface DragState {
-  kind: OverviewCardKind;
-  targetKind: OverviewCardKind | null;
-}
-
 export function OverviewCardGrid({
   layout,
   editing,
   context,
   gridRef,
-  onUpdateCard,
+  onSetLayout,
   onRemoveCard,
-  onMoveCard,
-  onMoveCardBy,
   announce,
 }: {
   layout: OverviewLayout;
   editing: boolean;
   context: OverviewCardContext;
   gridRef: RefObject<HTMLDivElement | null>;
-  onUpdateCard: (
-    kind: OverviewCardKind,
-    patch: Partial<Pick<OverviewCard, "width" | "height" | "collapsed">>,
-  ) => void;
+  onSetLayout: (layout: OverviewLayout) => void;
   onRemoveCard: (kind: OverviewCardKind) => void;
-  onMoveCard: (kind: OverviewCardKind, targetKind: OverviewCardKind) => void;
-  onMoveCardBy: (kind: OverviewCardKind, delta: -1 | 1) => void;
   announce: (message: string) => void;
 }) {
   const [draggingKind, setDraggingKind] = useState<OverviewCardKind | null>(null);
-  const [dropTargetKind, setDropTargetKind] = useState<OverviewCardKind | null>(null);
   const [gestureActive, setGestureActive] = useState(false);
-  const dragRef = useRef<DragState | null>(null);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const gestureCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return () => {
-      dragCleanupRef.current?.();
-      dragCleanupRef.current = null;
+      gestureCleanupRef.current?.();
+      gestureCleanupRef.current = null;
     };
   }, []);
 
@@ -148,87 +157,7 @@ export function OverviewCardGrid({
     ? layout.cards
     : layout.cards.filter((card) => !isOverviewCardHiddenByTheme(card.kind, context.theme));
 
-  function startDrag(event: React.PointerEvent<HTMLButtonElement>, kind: OverviewCardKind) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    dragCleanupRef.current?.();
-    const definition = findOverviewCardDefinition(kind);
-    const title = definition?.title ?? kind;
-    dragRef.current = { kind, targetKind: null };
-    setDraggingKind(kind);
-    setDropTargetKind(null);
-    setGestureActive(true);
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer capture is a convenience; window listeners still see the drag.
-    }
-    const onMove = (moveEvent: PointerEvent) => {
-      const element = document
-        .elementFromPoint(moveEvent.clientX, moveEvent.clientY)
-        ?.closest<HTMLElement>("[data-card-kind]");
-      const raw = element?.dataset.cardKind ?? null;
-      const target = raw && raw !== kind && isOverviewCardKind(raw) ? raw : null;
-      if (dragRef.current && dragRef.current.targetKind !== target) {
-        dragRef.current.targetKind = target;
-        setDropTargetKind(target);
-      }
-    };
-    const onUp = () => {
-      removeListeners();
-      setGestureActive(false);
-      const current = dragRef.current;
-      dragRef.current = null;
-      setDraggingKind(null);
-      setDropTargetKind(null);
-      if (current?.targetKind) {
-        onMoveCard(current.kind, current.targetKind);
-        const movedIndex =
-          layout.cards.findIndex((card) => card.kind === current.targetKind) +
-          (layout.cards.findIndex((card) => card.kind === current.kind) <
-          layout.cards.findIndex((card) => card.kind === current.targetKind)
-            ? 1
-            : 0);
-        announce(`${title} moved to position ${movedIndex + 1} of ${layout.cards.length}.`);
-      }
-    };
-    const removeListeners = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      dragCleanupRef.current = null;
-    };
-    dragCleanupRef.current = removeListeners;
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  }
-
-  function handleMoveKey(event: React.KeyboardEvent<HTMLButtonElement>, kind: OverviewCardKind) {
-    let delta: -1 | 1 | null = null;
-    if (event.key === "ArrowLeft" || event.key === "ArrowUp") delta = -1;
-    else if (event.key === "ArrowRight" || event.key === "ArrowDown") delta = 1;
-    if (delta === null) return;
-    event.preventDefault();
-    const index = layout.cards.findIndex((card) => card.kind === kind);
-    const nextIndex = index + delta;
-    if (index < 0 || nextIndex < 0 || nextIndex >= layout.cards.length) return;
-    const definition = findOverviewCardDefinition(kind);
-    const title = definition?.title ?? kind;
-    onMoveCardBy(kind, delta);
-    announce(`${title} moved to position ${nextIndex + 1} of ${layout.cards.length}.`);
-  }
-
-  function startResize(event: React.PointerEvent<HTMLButtonElement>, card: OverviewCard) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const definition = findOverviewCardDefinition(card.kind);
-    if (!definition) return;
-    const title = definition.title;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const startWidth = card.width;
-    const startHeight = card.height;
+  function gridSteps(): { columnStep: number; rowStep: number } {
     let columnStep = 100;
     let rowStep = OVERVIEW_ROW_HEIGHT + 16;
     const grid = gridRef.current;
@@ -241,70 +170,174 @@ export function OverviewCardGrid({
       if (columnWidth > 0) columnStep = columnWidth + columnGap;
       rowStep = OVERVIEW_ROW_HEIGHT + rowGap;
     }
+    return { columnStep, rowStep };
+  }
+
+  function startMove(event: React.PointerEvent<HTMLButtonElement>, card: OverviewCard) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const definition = findOverviewCardDefinition(card.kind);
+    if (!definition) return;
+    gestureCleanupRef.current?.();
+    const baseLayout = layout;
+    const startColumn = card.x;
+    const startRow = card.y;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const { columnStep, rowStep } = gridSteps();
+    setDraggingKind(card.kind);
+    setGestureActive(true);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Window listeners still receive the gesture without pointer capture.
+    }
+    let lastLayout = baseLayout;
+    const onMove = (moveEvent: PointerEvent) => {
+      const columnDelta = Math.round((moveEvent.clientX - startX) / columnStep);
+      const rowDelta = Math.round((moveEvent.clientY - startY) / rowStep);
+      const next = moveOverviewCardTo(
+        baseLayout,
+        card.kind,
+        startColumn + columnDelta,
+        startRow + rowDelta,
+      );
+      if (next !== lastLayout) {
+        lastLayout = next;
+        onSetLayout(next);
+      }
+    };
+    const onUp = () => {
+      removeListeners();
+      setDraggingKind(null);
+      setGestureActive(false);
+      const placed = lastLayout.cards.find((candidate) => candidate.kind === card.kind);
+      if (placed && (placed.x !== card.x || placed.y !== card.y)) {
+        announce(`${definition.title} snapped to column ${placed.x + 1}, row ${placed.y + 1}.`);
+      }
+    };
+    const removeListeners = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      gestureCleanupRef.current = null;
+    };
+    gestureCleanupRef.current = removeListeners;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  function handleMoveKey(event: React.KeyboardEvent<HTMLButtonElement>, card: OverviewCard) {
+    const definition = findOverviewCardDefinition(card.kind);
+    if (!definition) return;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === "ArrowLeft") dx = -1;
+    else if (event.key === "ArrowRight") dx = 1;
+    else if (event.key === "ArrowUp") dy = -1;
+    else if (event.key === "ArrowDown") dy = 1;
+    else return;
+    event.preventDefault();
+    const next = moveOverviewCardBy(layout, card.kind, dx, dy);
+    if (next === layout) return;
+    onSetLayout(next);
+    const moved = next.cards.find((candidate) => candidate.kind === card.kind);
+    if (moved) {
+      announce(`${definition.title} moved to column ${moved.x + 1}, row ${moved.y + 1}.`);
+    }
+  }
+
+  function startResize(
+    event: React.PointerEvent<HTMLButtonElement>,
+    card: OverviewCard,
+    corner: OverviewCardCorner,
+  ) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const definition = findOverviewCardDefinition(card.kind);
+    if (!definition) return;
+    gestureCleanupRef.current?.();
+    const baseLayout = layout;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const { columnStep, rowStep } = gridSteps();
     setGestureActive(true);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       // Window listeners keep the gesture working without pointer capture.
     }
-    let lastWidth = startWidth;
-    let lastHeight = startHeight;
+    let lastLayout = baseLayout;
     const onMove = (moveEvent: PointerEvent) => {
-      const nextWidth = clamp(
-        startWidth + Math.round((moveEvent.clientX - startX) / columnStep),
-        definition.minWidth,
-        OVERVIEW_MAX_WIDTH,
-      );
-      const nextHeight = clamp(
-        startHeight + Math.round((moveEvent.clientY - startY) / rowStep),
-        definition.minHeight,
-        OVERVIEW_MAX_HEIGHT,
-      );
-      if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
-        lastWidth = nextWidth;
-        lastHeight = nextHeight;
-        onUpdateCard(card.kind, { width: nextWidth, height: nextHeight });
+      const columnDelta = Math.round((moveEvent.clientX - startX) / columnStep);
+      const rowDelta = Math.round((moveEvent.clientY - startY) / rowStep);
+      const next = resizeOverviewCard(baseLayout, card.kind, corner, columnDelta, rowDelta);
+      if (next !== lastLayout) {
+        lastLayout = next;
+        onSetLayout(next);
       }
     };
     const onUp = () => {
-      cleanup();
+      removeListeners();
       setGestureActive(false);
-      if (lastWidth !== startWidth || lastHeight !== startHeight) {
-        announce(`${title} resized to ${lastWidth} columns by ${lastHeight} rows.`);
+      const resized = lastLayout.cards.find((candidate) => candidate.kind === card.kind);
+      if (
+        resized &&
+        (resized.width !== card.width ||
+          resized.height !== card.height ||
+          resized.x !== card.x ||
+          resized.y !== card.y)
+      ) {
+        announce(
+          `${definition.title} resized to ${resized.width} columns by ${resized.height} rows at column ${resized.x + 1}, row ${resized.y + 1}.`,
+        );
       }
     };
-    const cleanup = () => {
+    const removeListeners = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      gestureCleanupRef.current = null;
     };
+    gestureCleanupRef.current = removeListeners;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
   }
 
-  function handleResizeKey(event: React.KeyboardEvent<HTMLButtonElement>, card: OverviewCard) {
+  function handleResizeKey(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    card: OverviewCard,
+    corner: OverviewCardCorner,
+  ) {
     const definition = findOverviewCardDefinition(card.kind);
     if (!definition) return;
-    let widthDelta = 0;
-    let heightDelta = 0;
-    if (event.key === "ArrowLeft") widthDelta = -1;
-    else if (event.key === "ArrowRight") widthDelta = 1;
-    else if (event.key === "ArrowUp") heightDelta = -1;
-    else if (event.key === "ArrowDown") heightDelta = 1;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === "ArrowLeft") dx = -1;
+    else if (event.key === "ArrowRight") dx = 1;
+    else if (event.key === "ArrowUp") dy = -1;
+    else if (event.key === "ArrowDown") dy = 1;
     else return;
     event.preventDefault();
-    const width = clamp(card.width + widthDelta, definition.minWidth, OVERVIEW_MAX_WIDTH);
-    const height = clamp(card.height + heightDelta, definition.minHeight, OVERVIEW_MAX_HEIGHT);
-    if (width === card.width && height === card.height) return;
-    onUpdateCard(card.kind, { width, height });
-    announce(`${definition.title} resized to ${width} columns by ${height} rows.`);
+    const next = resizeOverviewCard(layout, card.kind, corner, dx, dy);
+    if (next === layout) return;
+    onSetLayout(next);
+    const resized = next.cards.find((candidate) => candidate.kind === card.kind);
+    if (resized) {
+      announce(
+        `${definition.title} resized to ${resized.width} columns by ${resized.height} rows.`,
+      );
+    }
   }
 
   function toggleCollapsed(card: OverviewCard) {
     const definition = findOverviewCardDefinition(card.kind);
     const title = definition?.title ?? card.kind;
-    onUpdateCard(card.kind, { collapsed: !card.collapsed });
+    const next = setOverviewCardCollapsed(layout, card.kind, !card.collapsed);
+    if (next === layout) return;
+    onSetLayout(next);
     announce(card.collapsed ? `Expanded ${title}.` : `Collapsed ${title}.`);
   }
 
@@ -330,14 +363,17 @@ export function OverviewCardGrid({
             }${hiddenByTheme ? " is-theme-hidden" : ""}`}
             data-card-kind={card.kind}
             data-kind={card.kind}
+            data-card-x={card.x}
+            data-card-y={card.y}
             data-card-width={size.widthClass}
             data-card-height={size.heightClass}
             data-dragging={draggingKind === card.kind ? "true" : undefined}
-            data-drop-target={dropTargetKind === card.kind ? "true" : undefined}
             style={
               {
-                "--card-width": card.width,
-                "--card-height": card.collapsed ? 1 : card.height,
+                "--card-x": card.x + 1,
+                "--card-y": card.y + 1,
+                "--card-w": card.width,
+                "--card-h": card.collapsed ? 1 : card.height,
                 "--card-rows": card.height,
               } as CSSProperties
             }
@@ -351,10 +387,10 @@ export function OverviewCardGrid({
                     type="button"
                     className="overview-card-handle"
                     data-card-handle
-                    aria-label={`Reorder ${definition.title}. Drag, or use the arrow keys.`}
-                    title="Drag to reorder · arrow keys move"
-                    onPointerDown={(event) => startDrag(event, card.kind)}
-                    onKeyDown={(event) => handleMoveKey(event, card.kind)}
+                    aria-label={`Move ${definition.title}. Drag, or use the arrow keys.`}
+                    title="Drag to move · snaps to the grid · arrow keys move one cell"
+                    onPointerDown={(event) => startMove(event, card)}
+                    onKeyDown={(event) => handleMoveKey(event, card)}
                   >
                     <GripIcon />
                   </button>
@@ -403,30 +439,22 @@ export function OverviewCardGrid({
             {!card.collapsed ? (
               <div className="overview-card-body">{cardContent(card, context, editing)}</div>
             ) : null}
-            {editing && !card.collapsed ? (
-              <button
-                type="button"
-                className="overview-card-resize"
-                aria-label={`Resize ${definition.title}. ${card.width} columns by ${card.height} rows. Drag or use the arrow keys.`}
-                title="Drag to resize · arrow keys change size"
-                onPointerDown={(event) => startResize(event, card)}
-                onKeyDown={(event) => handleResizeKey(event, card)}
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="m5 11 6-6M9.5 5H11v1.5M7 11H5.5V9.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            ) : null}
+            {editing && !card.collapsed
+              ? CORNERS.map(({ corner, label }) => (
+                  <button
+                    key={corner}
+                    type="button"
+                    className="overview-card-resize"
+                    data-corner={corner}
+                    aria-label={`Resize ${definition.title} from the ${label}. ${card.width} columns by ${card.height} rows. Drag or use the arrow keys.`}
+                    title={`Drag to resize from the ${label} · arrow keys move this corner`}
+                    onPointerDown={(event) => startResize(event, card, corner)}
+                    onKeyDown={(event) => handleResizeKey(event, card, corner)}
+                  >
+                    <CornerIcon corner={corner} />
+                  </button>
+                ))
+              : null}
           </article>
         );
       })}

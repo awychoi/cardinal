@@ -382,12 +382,13 @@ describe("OverviewView", () => {
     expect(screen.getAllByText(/not in totals/i).length).toBeGreaterThan(0);
   });
 
-  it("adds, collapses, resizes, reorders, and removes cards in edit mode", async () => {
+  it("adds, collapses, moves, resizes, and removes cards in edit mode", async () => {
     const user = userEvent.setup();
     renderOverview();
 
     await user.click(screen.getByRole("button", { name: "Edit layout" }));
     expect(screen.getByRole("heading", { name: "Arrange your overview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tidy up" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add Top merchants card" }));
     expect(screen.getByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
@@ -401,21 +402,22 @@ describe("OverviewView", () => {
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
 
     const heroResize = screen.getByRole("button", {
-      name: /Resize Net position\. 7 columns by 7 rows\./,
+      name: /Resize Net position from the bottom right\. 7 columns by 7 rows\./,
     });
     heroResize.focus();
-    await user.keyboard("{ArrowRight}");
+    await user.keyboard("{ArrowLeft}");
     expect(
-      screen.getByRole("button", { name: /Resize Net position\. 8 columns by 7 rows\./ }),
+      screen.getByRole("button", {
+        name: /Resize Net position from the bottom right\. 6 columns by 7 rows\./,
+      }),
     ).toBeInTheDocument();
 
-    const order = () =>
-      Array.from(document.querySelectorAll<HTMLElement>(".overview-card")).map(
-        (element) => element.dataset.cardKind,
-      );
-    screen.getByRole("button", { name: /Reorder Summary\./ }).focus();
+    screen.getByRole("button", { name: /Move Top merchants\./ }).focus();
     await user.keyboard("{ArrowUp}");
-    expect(order().slice(0, 2)).toEqual(["summary", "net-position"]);
+    const topMerchants = document.querySelector<HTMLElement>('[data-card-kind="top-merchants"]');
+    const monthTotals = document.querySelector<HTMLElement>('[data-card-kind="month-totals"]');
+    expect(topMerchants?.dataset.cardY).toBe("20");
+    expect(monthTotals?.dataset.cardY).toBe("26");
 
     await user.click(screen.getByRole("button", { name: "Remove Summary" }));
     expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();

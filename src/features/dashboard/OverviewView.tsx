@@ -13,13 +13,11 @@ import {
   availableOverviewCardKinds,
   defaultOverviewLayout,
   isOverviewCardHiddenByTheme,
-  moveOverviewCard,
-  moveOverviewCardBy,
   normalizeOverviewLayout,
   OVERVIEW_CARD_DEFINITIONS,
   removeOverviewCard,
-  updateOverviewCard,
-  type OverviewCard,
+  setOverviewCardCollapsed,
+  tidyOverviewLayout,
   type OverviewCardKind,
   type OverviewLayout,
 } from "./overviewLayout";
@@ -91,6 +89,8 @@ export function OverviewView({
 
   const controlled = overviewLayout !== undefined && onOverviewLayoutChange !== undefined;
   const layout = controlled ? normalizeOverviewLayout(overviewLayout) : localLayout;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
 
   const composition = useMemo(
     () => toChartData(buildComposition(summary.categories, theme.options.overview.topCategories)),
@@ -146,7 +146,8 @@ export function OverviewView({
   }, [dashboard.month, needsHistory, summary, theme.options.overview.trendMonths]);
 
   function changeLayout(next: OverviewLayout) {
-    if (next === layout) return;
+    if (next === layoutRef.current) return;
+    layoutRef.current = next;
     if (controlled) onOverviewLayoutChange?.(next);
     else setLocalLayout(next);
   }
@@ -167,13 +168,6 @@ export function OverviewView({
     }
   }
 
-  function handleUpdateCard(
-    kind: OverviewCardKind,
-    patch: Partial<Pick<OverviewCard, "width" | "height" | "collapsed">>,
-  ) {
-    changeLayout(updateOverviewCard(layout, kind, patch));
-  }
-
   function handleRemoveCard(kind: OverviewCardKind) {
     const definition = OVERVIEW_CARD_DEFINITIONS[kind];
     const remaining = layout.cards.filter((card) => card.kind !== kind);
@@ -189,14 +183,6 @@ export function OverviewView({
         : document.getElementById(`overview-add-card-${kind}`);
       target?.focus();
     });
-  }
-
-  function handleMoveCard(kind: OverviewCardKind, targetKind: OverviewCardKind) {
-    changeLayout(moveOverviewCard(layout, kind, targetKind));
-  }
-
-  function handleMoveCardBy(kind: OverviewCardKind, delta: -1 | 1) {
-    changeLayout(moveOverviewCardBy(layout, kind, delta));
   }
 
   function handleAddCard(kind: OverviewCardKind) {
@@ -221,11 +207,17 @@ export function OverviewView({
     nextFrame(() => editPanelRef.current?.focus({ preventScroll: true }));
   }
 
+  function handleTidyLayout() {
+    const next = tidyOverviewLayout(layout);
+    if (next !== layout) changeLayout(next);
+    setLayoutMessage(next === layout ? "No empty rows to tidy." : "Tidied up the overview cards.");
+  }
+
   function revealAttention() {
     const existing = layout.cards.find((card) => card.kind === "attention");
     if (!existing) changeLayout(addOverviewCard(layout, "attention"));
     else if (existing.collapsed) {
-      changeLayout(updateOverviewCard(layout, "attention", { collapsed: false }));
+      changeLayout(setOverviewCardCollapsed(layout, "attention", false));
     }
     nextFrame(() => {
       const card = gridRef.current?.querySelector<HTMLElement>('[data-card-kind="attention"]');
@@ -323,8 +315,9 @@ export function OverviewView({
             <p className="eyebrow">Edit layout</p>
             <h2 id="overview-edit-title">Arrange your overview</h2>
             <p>
-              Drag a card by its handle, or focus the handle and use the arrow keys. Drag a card’s
-              corner to resize it; taller and wider cards reveal more of their data.
+              Drag a card by its handle to snap it into any grid cell, or focus the handle and use
+              the arrow keys. Drag any of its four corners to resize; taller and wider cards reveal
+              more of their data.
             </p>
           </div>
           <div className="overview-edit-library">
@@ -354,6 +347,14 @@ export function OverviewView({
             )}
           </div>
           <div className="overview-edit-actions">
+            <Button
+              variant="ghost"
+              className="btn-small"
+              onClick={handleTidyLayout}
+              title="Move cards up to close empty rows"
+            >
+              Tidy up
+            </Button>
             <Button variant="ghost" className="btn-small" onClick={handleRestoreDefaults}>
               Restore default cards
             </Button>
@@ -420,10 +421,8 @@ export function OverviewView({
           editing={editing}
           context={context}
           gridRef={gridRef}
-          onUpdateCard={handleUpdateCard}
+          onSetLayout={changeLayout}
           onRemoveCard={handleRemoveCard}
-          onMoveCard={handleMoveCard}
-          onMoveCardBy={handleMoveCardBy}
           announce={setLayoutMessage}
         />
       )}

@@ -40,16 +40,24 @@ pub enum NavigationStyle {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OverviewCard {
     pub kind: String,
+    /// Zero-based column of the card's left edge. Version 1 layouts omitted
+    /// this and flowed in order; the defaults keep those layouts readable.
+    #[serde(default)]
+    pub x: u8,
+    /// Zero-based row of the card's top edge.
+    #[serde(default)]
+    pub y: u16,
     pub width: u8,
     pub height: u8,
     #[serde(default)]
     pub collapsed: bool,
 }
 
-/// The saved overview arrangement. `version` leaves room for a future layout
-/// shape without silently interpreting it as this one. A missing layout (None
-/// on Settings) means the built-in default cards, so a fresh vault writes
-/// nothing extra and a saved empty list still means "no cards".
+/// The saved overview arrangement. Version 2 stores explicit snapped grid
+/// positions; version 1 order-only layouts are still accepted and migrated by
+/// the renderer. A missing layout (None on Settings) means the built-in default
+/// cards, so a fresh vault writes nothing extra and a saved empty list still
+/// means "no cards".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OverviewLayout {
@@ -175,6 +183,7 @@ const OVERVIEW_CARD_KINDS: &[&str] = &[
     "currencies",
 ];
 const MAX_OVERVIEW_CARDS: usize = 24;
+const MAX_OVERVIEW_Y: u16 = 512;
 
 pub fn load_settings(conn: &Connection) -> AppResult<Settings> {
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
@@ -311,7 +320,7 @@ pub fn validate_settings(settings: &Settings) -> AppResult<()> {
 }
 
 fn validate_overview_layout(layout: &OverviewLayout) -> AppResult<()> {
-    if layout.version != 1 {
+    if layout.version != 1 && layout.version != 2 {
         return Err(AppError::InvalidInput("overview layout version"));
     }
     if layout.cards.len() > MAX_OVERVIEW_CARDS {
@@ -324,6 +333,10 @@ fn validate_overview_layout(layout: &OverviewLayout) -> AppResult<()> {
         }
         if !(1..=12).contains(&card.width) || !(1..=12).contains(&card.height) {
             return Err(AppError::InvalidInput("overview card size"));
+        }
+        if card.x >= 12 || u16::from(card.x) + u16::from(card.width) > 12 || card.y > MAX_OVERVIEW_Y
+        {
+            return Err(AppError::InvalidInput("overview card position"));
         }
         if !seen.insert(card.kind.as_str()) {
             return Err(AppError::InvalidInput("duplicate overview card"));
@@ -607,12 +620,16 @@ mod tests {
             cards: vec![
                 OverviewCard {
                     kind: "net-position".into(),
+                    x: 0,
+                    y: 0,
                     width: 7,
                     height: 7,
                     collapsed: false,
                 },
                 OverviewCard {
                     kind: "summary".into(),
+                    x: 7,
+                    y: 0,
                     width: 5,
                     height: 7,
                     collapsed: true,
@@ -637,9 +654,22 @@ mod tests {
         }))
         .unwrap();
         assert!(!parsed.cards[0].collapsed);
+        assert_eq!(parsed.cards[0].x, 0);
+        assert_eq!(parsed.cards[0].y, 0);
+
+        let positioned: SettingsPatch = serde_json::from_value(serde_json::json!({
+            "overviewLayout": {
+                "version": 2,
+                "cards": [
+                    { "kind": "trend", "x": 5, "y": 14, "width": 7, "height": 5, "collapsed": false }
+                ]
+            }
+        }))
+        .unwrap();
+        assert!(apply_patch(&s, positioned).is_ok());
 
         for bad in [
-            serde_json::json!({ "version": 2, "cards": [] }),
+            serde_json::json!({ "version": 3, "cards": [] }),
             serde_json::json!({
                 "version": 1,
                 "cards": [{ "kind": "mystery", "width": 5, "height": 5, "collapsed": false }]
@@ -659,6 +689,32 @@ mod tests {
                     { "kind": "trend", "width": 6, "height": 5, "collapsed": false }
                 ]
             }),
+            serde_json::json!({
+                "version": 2,
+                "cards": [
+                    {
+                        "kind": "trend",
+                        "x": 10,
+                        "y": 0,
+                        "width": 5,
+                        "height": 5,
+                        "collapsed": false
+                    }
+                ]
+            }),
+            serde_json::json!({
+                "version": 2,
+                "cards": [
+                    {
+                        "kind": "trend",
+                        "x": 0,
+                        "y": 513,
+                        "width": 5,
+                        "height": 5,
+                        "collapsed": false
+                    }
+                ]
+            }),
         ] {
             let patch: SettingsPatch =
                 serde_json::from_value(serde_json::json!({ "overviewLayout": bad })).unwrap();
@@ -667,9 +723,17 @@ mod tests {
 
         let unknown_field = serde_json::from_value::<SettingsPatch>(serde_json::json!({
             "overviewLayout": {
-                "version": 1,
+                "version": 2,
                 "cards": [
-                    { "kind": "trend", "width": 5, "height": 5, "collapsed": false, "extra": 1 }
+                    {
+                        "kind": "trend",
+                        "x": 0,
+                        "y": 0,
+                        "width": 5,
+                        "height": 5,
+                        "collapsed": false,
+                        "extra": 1
+                    }
                 ]
             }
         }));

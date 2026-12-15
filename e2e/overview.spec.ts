@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openPrimaryView, openUnlocked } from "./helpers";
 
-async function cardKinds(page: import("@playwright/test").Page): Promise<string[]> {
+async function cardKinds(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>(".overview-card")).map(
       (element) => element.dataset.cardKind ?? "",
@@ -9,8 +9,20 @@ async function cardKinds(page: import("@playwright/test").Page): Promise<string[
   );
 }
 
+async function gridSteps(page: Page): Promise<{ columnStep: number; rowStep: number }> {
+  return page.evaluate(() => {
+    const grid = document.querySelector<HTMLElement>(".overview-card-grid");
+    if (!grid) throw new Error("overview grid is missing");
+    const style = getComputedStyle(grid);
+    const gap = Number.parseFloat(style.columnGap || style.gap) || 16;
+    const rowGap = Number.parseFloat(style.rowGap) || gap;
+    const columnWidth = (grid.clientWidth - gap * 11) / 12;
+    return { columnStep: columnWidth + gap, rowStep: 56 + rowGap };
+  });
+}
+
 test.describe("customizable overview (browser mock)", () => {
-  test("adds, removes, resizes, and reorders cards, then keeps the layout through themes and lock", async ({
+  test("moves cards by snapping, resizes from the corner, and keeps the layout through themes and lock", async ({
     page,
   }) => {
     await openUnlocked(page);
@@ -25,24 +37,29 @@ test.describe("customizable overview (browser mock)", () => {
     await page.getByRole("button", { name: "Remove Summary" }).click();
     await expect(page.getByRole("heading", { name: "Summary" })).toHaveCount(0);
 
-    // Shrinking Coming up with the keyboard drops the extra payment rows.
+    // Snap Coming up up seven rows into the gap left by Summary.
+    await expect(page.locator("[data-card-kind='upcoming']")).toHaveAttribute("data-card-y", "7");
+    await page.getByRole("button", { name: /^Move Coming up\./ }).focus();
+    for (let step = 0; step < 7; step += 1) await page.keyboard.press("ArrowUp");
+    await expect(page.locator("[data-card-kind='upcoming']")).toHaveAttribute("data-card-x", "7");
+    await expect(page.locator("[data-card-kind='upcoming']")).toHaveAttribute("data-card-y", "0");
+
+    // Shrinking Coming up from its bottom-right corner drops the extra payment rows.
     const comingUpList = page.getByRole("list", { name: "Upcoming payments" });
     await expect(comingUpList.getByRole("listitem")).toHaveCount(4);
-    await page.getByRole("button", { name: /Resize Coming up\. 5 columns by 7 rows\./ }).focus();
+    await page
+      .getByRole("button", {
+        name: /Resize Coming up from the bottom right\. 5 columns by 7 rows\./,
+      })
+      .focus();
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await expect(
-      page.getByRole("button", { name: /Resize Coming up\. 5 columns by 5 rows\./ }),
+      page.getByRole("button", {
+        name: /Resize Coming up from the bottom right\. 5 columns by 5 rows\./,
+      }),
     ).toBeVisible();
     await expect(comingUpList.getByRole("listitem")).toHaveCount(1);
-
-    // Move Coming up ahead of accounts with the card handle.
-    await page.getByRole("button", { name: /Reorder Coming up\./ }).focus();
-    await page.keyboard.press("ArrowUp");
-    await expect
-      .poll(() => cardKinds(page))
-      .toEqual(expect.arrayContaining(["net-position", "upcoming", "accounts"]));
-    expect((await cardKinds(page)).slice(0, 3)).toEqual(["net-position", "upcoming", "accounts"]);
 
     // Leave a card collapsed to prove that flag survives.
     await page.getByRole("button", { name: "Collapse Your accounts" }).click();
@@ -57,6 +74,7 @@ test.describe("customizable overview (browser mock)", () => {
     await expect(page.locator("html")).toHaveAttribute("data-skin", "arcade");
     await openPrimaryView(page, "Overview");
     expect((await cardKinds(page)).slice(0, 3)).toEqual(["net-position", "upcoming", "accounts"]);
+    await expect(page.locator("[data-card-kind='upcoming']")).toHaveAttribute("data-card-y", "0");
     await expect(page.getByRole("heading", { name: "Top merchants" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Summary" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Expand Your accounts" })).toBeVisible();
@@ -69,54 +87,86 @@ test.describe("customizable overview (browser mock)", () => {
     await page.getByRole("button", { name: "Unlock vault" }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     expect((await cardKinds(page)).slice(0, 3)).toEqual(["net-position", "upcoming", "accounts"]);
-    await expect(
-      await page.locator(".overview-card[data-card-kind='upcoming']").getAttribute("style"),
-    ).toContain("--card-height: 5");
+    await expect(page.locator("[data-card-kind='upcoming']")).toHaveAttribute("data-card-y", "0");
     await page.getByRole("button", { name: "Edit layout" }).click();
     await expect(
-      page.getByRole("button", { name: /Resize Coming up\. 5 columns by 5 rows\./ }),
+      page.getByRole("button", {
+        name: /Resize Coming up from the bottom right\. 5 columns by 5 rows\./,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Summary card" })).toBeVisible();
   });
 
-  test("drags and resizes cards with the pointer and restores the defaults", async ({ page }) => {
+  test("drags cards with grid snapping, resizes from another corner, and restores defaults", async ({
+    page,
+  }) => {
     await openUnlocked(page);
     await page.getByRole("button", { name: "Edit layout" }).click();
+    const steps = await gridSteps(page);
 
-    // Drag Summary's handle over the net-position card to move it ahead.
-    const handle = page.getByRole("button", { name: /Reorder Summary\./ });
+    // Remove Coming up so Summary can move down one snapped row without a collision.
+    await page.getByRole("button", { name: "Remove Coming up" }).click();
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-y", "0");
+
+    const handle = page.getByRole("button", { name: /^Move Summary\./ });
     await handle.scrollIntoViewIfNeeded();
     const handleBox = await handle.boundingBox();
-    const targetBox = await page.locator("[data-card-kind='net-position']").boundingBox();
-    if (!handleBox || !targetBox) throw new Error("overview cards are not visible");
+    if (!handleBox) throw new Error("move handle is not visible");
     await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + 140, { steps: 12 });
-    await page.mouse.up();
-    await expect.poll(async () => (await cardKinds(page))[0]).toBe("summary");
-
-    // Drag the corner handle one column wider and one row taller.
-    const resize = page.getByRole("button", { name: /Resize Summary\. 5 columns by 7 rows\./ });
-    await resize.scrollIntoViewIfNeeded();
-    const resizeBox = await resize.boundingBox();
-    if (!resizeBox) throw new Error("resize handle is not visible");
-    await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
-    await page.mouse.down();
     await page.mouse.move(
-      resizeBox.x + resizeBox.width / 2 + 100,
-      resizeBox.y + resizeBox.height / 2 + 80,
-      { steps: 10 },
+      handleBox.x + handleBox.width / 2,
+      handleBox.y + handleBox.height / 2 + steps.rowStep,
+      { steps: 8 },
     );
     await page.mouse.up();
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-x", "7");
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-y", "1");
+
+    // Resize from the top-left corner: left/top edges move, the bottom-right anchor stays.
+    const topLeft = page.getByRole("button", {
+      name: /Resize Summary from the top left\. 5 columns by 7 rows\./,
+    });
+    await expect(page.getByRole("button", { name: /^Resize Summary from the / })).toHaveCount(4);
+    await topLeft.scrollIntoViewIfNeeded();
+    const cornerBox = await topLeft.boundingBox();
+    if (!cornerBox) throw new Error("resize handle is not visible");
+    await page.mouse.move(cornerBox.x + cornerBox.width / 2, cornerBox.y + cornerBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      cornerBox.x + cornerBox.width / 2 + steps.columnStep,
+      cornerBox.y + cornerBox.height / 2 + steps.rowStep,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-x", "8");
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-y", "2");
+    const shrunk = page.getByRole("button", {
+      name: /Resize Summary from the top left\. 4 columns by 6 rows\./,
+    });
+    await expect(shrunk).toBeVisible();
+
+    // Keyboard resizing works on another corner too.
+    await page
+      .getByRole("button", { name: /Resize Summary from the top right\. 4 columns by 6 rows\./ })
+      .focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-y", "1");
     await expect(
-      page.getByRole("button", { name: /Resize Summary\. 6 columns by 8 rows\./ }),
+      page.getByRole("button", {
+        name: /Resize Summary from the top right\. 4 columns by 7 rows\./,
+      }),
     ).toBeVisible();
 
-    // Restore puts the familiar order, sizes, and add chips back.
+    // Restore puts the familiar order, positions, sizes, and add chips back.
     await page.getByRole("button", { name: "Restore default cards" }).click();
-    await expect.poll(async () => (await cardKinds(page))[0]).toBe("net-position");
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-x", "7");
+    await expect(page.locator("[data-card-kind='summary']")).toHaveAttribute("data-card-y", "0");
+    await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Resize Summary\. 5 columns by 7 rows\./ }),
+      page.getByRole("button", {
+        name: /Resize Summary from the bottom right\. 5 columns by 7 rows\./,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Top categories card" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Summary card" })).toHaveCount(0);

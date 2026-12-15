@@ -41,8 +41,8 @@ describe("bridge contract", () => {
   it("validates and round-trips the saved overview layout", async () => {
     await command("vault_unlock", {});
     const layout = {
-      version: 1 as const,
-      cards: [{ kind: "trend", width: 8, height: 5, collapsed: false }],
+      version: 2 as const,
+      cards: [{ kind: "trend", x: 4, y: 14, width: 8, height: 5, collapsed: false }],
     };
     const saved = await command("settings_update", { overviewLayout: layout });
     expect(saved.settings.overviewLayout).toEqual(layout);
@@ -52,8 +52,17 @@ describe("bridge contract", () => {
     await expect(
       command("settings_update", {
         overviewLayout: {
-          version: 1,
-          cards: [{ kind: "trend", width: 0, height: 5, collapsed: false }],
+          version: 2,
+          cards: [{ kind: "trend", x: 5, y: 14, width: 0, height: 5, collapsed: false }],
+        },
+      } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+
+    await expect(
+      command("settings_update", {
+        overviewLayout: {
+          version: 2,
+          cards: [{ kind: "trend", x: 10, y: 0, width: 5, height: 5, collapsed: false }],
         },
       } as never),
     ).rejects.toMatchObject({ code: "invalid_input" });

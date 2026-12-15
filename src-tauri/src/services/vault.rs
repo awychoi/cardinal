@@ -693,6 +693,15 @@ mod tests {
         next.theme = crate::storage::settings::Theme::Dark;
         next.theme_id = "graphite".to_string();
         next.auto_lock_minutes = 30;
+        next.overview_layout = Some(crate::storage::settings::OverviewLayout {
+            version: 1,
+            cards: vec![crate::storage::settings::OverviewCard {
+                kind: "trend".into(),
+                width: 8,
+                height: 6,
+                collapsed: false,
+            }],
+        });
         state
             .with_db(|conn, _h, _s| save_settings(conn, &next))
             .unwrap();
@@ -700,6 +709,10 @@ mod tests {
         assert_eq!(loaded.theme, crate::storage::settings::Theme::Dark);
         assert_eq!(loaded.theme_id, "graphite");
         assert_eq!(loaded.auto_lock_minutes, 30);
+        let layout = loaded.overview_layout.expect("overview layout persisted");
+        assert_eq!(layout.cards.len(), 1);
+        assert_eq!(layout.cards[0].kind, "trend");
+        assert_eq!(layout.cards[0].width, 8);
     }
 
     #[test]

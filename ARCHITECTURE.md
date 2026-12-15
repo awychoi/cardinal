@@ -39,6 +39,10 @@ no network, filesystem, SQL, or Keychain      one command, typed payloads      k
 - Accounts are credit products or depository accounts (checking, savings, or a generic fallback).
   Card debt and cash are tracked separately: `BalanceTotals` derives the net position as cash minus
   card debt, and a missing balance marks the position incomplete rather than treating it as $0.00.
+- Overview card arrangements (order, grid size, and collapsed state) live in the encrypted settings
+  table. A missing value means the built-in default cards; saved values are bounded, deduplicated,
+  and validated against the known card catalogue. Theme selection never rewrites the layout, so
+  arrangements, including cards a theme hides, survive theme changes and relaunches.
 - Restored provider snapshots carry a `restored` flag so a rollback never looks like fresh bank data.
 - Demo mode is a separate database and code path with a fixed synthetic key; it cannot open the real
   ledger.

@@ -19,9 +19,12 @@ interface UtilizationRow {
 export function UtilizationPanel({
   accounts,
   className = "",
+  maxRows,
 }: {
   accounts: AccountCard[];
   className?: string;
+  /** How many per-card rows fit; totals still cover every counted card. */
+  maxRows?: number;
 }) {
   const counted = accounts.filter(
     (account) =>
@@ -61,6 +64,8 @@ export function UtilizationPanel({
       account.currentBalanceMinor !== null &&
       (account.creditLimitMinor === null || account.creditLimitMinor <= 0),
   ).length;
+  const visibleRows = maxRows === undefined ? rows : rows.slice(0, Math.max(1, maxRows));
+  const hiddenRows = rows.length - visibleRows.length;
 
   return (
     <section
@@ -87,7 +92,7 @@ export function UtilizationPanel({
         </p>
       ) : (
         <ol className="utilization-list" aria-label="Utilization by card">
-          {rows.map((row) => (
+          {visibleRows.map((row) => (
             <li className="utilization-row" key={row.accountId}>
               <span className="utilization-label">
                 {row.name}
@@ -108,6 +113,13 @@ export function UtilizationPanel({
           ))}
         </ol>
       )}
+
+      {hiddenRows > 0 ? (
+        <p className="fine-print utilization-more">
+          +{hiddenRows} more card{hiddenRows === 1 ? "" : "s"} — make this card taller to see{" "}
+          {hiddenRows === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
 
       {missingLimit > 0 ? (
         <p className="fine-print">

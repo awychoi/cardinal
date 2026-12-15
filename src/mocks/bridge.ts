@@ -114,6 +114,7 @@ const defaultSettings: Settings = {
   lastBackupAt: null,
   lastBackupStatus: null,
   dismissedNotices: [],
+  overviewLayout: null,
 };
 
 let settings: Settings = { ...defaultSettings };

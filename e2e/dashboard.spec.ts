@@ -17,9 +17,12 @@ test.describe("read-only dashboard (browser mock)", () => {
     await expect(page.getByText(/Balances and upcoming payments as of/i)).toBeVisible();
     await expect(page.getByText(/Other currencies are shown separately/i)).toBeVisible();
 
-    await page.locator(".wealth-details > summary").click();
+    await expect(page.getByRole("heading", { name: "Needs attention" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand Needs attention" }).click();
     await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+    await page.getByRole("button", { name: "Expand Credit utilization" }).click();
     await expect(page.getByRole("heading", { name: "Credit utilization" })).toBeVisible();
+    await page.getByRole("button", { name: "Expand Month totals" }).click();
     await expect(page.getByRole("heading", { name: /October 2026 totals/ })).toBeVisible();
     await expect(page.getByRole("list", { name: "Utilization by card" })).toBeVisible();
   });

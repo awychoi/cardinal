@@ -38,6 +38,27 @@ describe("bridge contract", () => {
     expect(history.months[11].netMinor).toBe(dashboard.summary.netSpendingMinor);
   });
 
+  it("validates and round-trips the saved overview layout", async () => {
+    await command("vault_unlock", {});
+    const layout = {
+      version: 1 as const,
+      cards: [{ kind: "trend", width: 8, height: 5, collapsed: false }],
+    };
+    const saved = await command("settings_update", { overviewLayout: layout });
+    expect(saved.settings.overviewLayout).toEqual(layout);
+    const fetched = await command("settings_get", {});
+    expect(fetched.settings.overviewLayout).toEqual(layout);
+
+    await expect(
+      command("settings_update", {
+        overviewLayout: {
+          version: 1,
+          cards: [{ kind: "trend", width: 0, height: 5, collapsed: false }],
+        },
+      } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
   it("rejects invalid spend history requests", async () => {
     await expect(command("spend_history", { months: 0 })).rejects.toMatchObject({
       code: "invalid_input",

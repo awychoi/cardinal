@@ -8,6 +8,7 @@ import { mockDashboard } from "../../mocks/data";
 import { dashboardWithAccounts } from "../../test/wealthFixtures";
 import { getTheme } from "../../theme";
 import { OverviewView } from "./OverviewView";
+import { defaultOverviewLayout, type OverviewLayout } from "./overviewLayout";
 
 function renderOverview(themeId = "ledger", dashboard = mockDashboard("demo", "2026-10")) {
   const callbacks = {
@@ -36,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("OverviewView", () => {
-  it("renders the wealth hero, quick read, due rail, charts, and deeper details", async () => {
+  it("renders the wealth hero, quick read, due rail, charts, and deeper cards", async () => {
     renderOverview();
 
     expect(screen.getByText("$502.56")).toBeInTheDocument();
@@ -44,6 +45,7 @@ describe("OverviewView", () => {
     expect(screen.getByText("Available credit · USD")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Coming up" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Expand Needs attention" }));
     expect(screen.getByRole("heading", { name: "Needs attention" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Gross spending by category/i })).toBeInTheDocument();
     expect(await screen.findByRole("img", { name: /Monthly net spending/i })).toBeInTheDocument();
@@ -94,9 +96,10 @@ describe("OverviewView", () => {
     expect(await screen.findByText(/Cash covers/)).toBeInTheDocument();
   });
 
-  it("replaces the per-card balance list with a utilization graphic", () => {
+  it("replaces the per-card balance list with a utilization graphic", async () => {
     renderOverview();
 
+    await userEvent.click(screen.getByRole("button", { name: "Expand Credit utilization" }));
     expect(screen.getByRole("heading", { name: "Credit utilization" })).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Utilization by card" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(6);
@@ -176,6 +179,8 @@ describe("OverviewView", () => {
   it("routes hero and attention actions to the shell", async () => {
     const user = userEvent.setup();
     const { onOpenSettings, onOpenTransactions } = renderOverview();
+    await user.click(screen.getByRole("button", { name: "Expand Needs attention" }));
+    await user.click(screen.getByRole("button", { name: "Expand Month totals" }));
     expect(screen.getByText("Eligible rows · USD")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open connections" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
@@ -243,15 +248,12 @@ describe("OverviewView", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the deeper picture from the quick-read footer", async () => {
+  it("opens layout editing from the quick-read footer", async () => {
     const user = userEvent.setup();
     renderOverview();
-    expect(screen.getByText("Limits, connections, and currencies")).toBeInTheDocument();
-    const details = document.querySelector(".wealth-details") as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-
-    await user.click(screen.getByRole("button", { name: "See the details →" }));
-    expect(details.open).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Manage cards →" }));
+    expect(screen.getByRole("heading", { name: "Arrange your overview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 
   it("lets every payment behind the due total be inspected", async () => {
@@ -378,5 +380,110 @@ describe("OverviewView", () => {
       screen.getByRole("button", { name: /Open activity for Everyday Checking/ }),
     ).toHaveAccessibleDescription(/excluded from totals/);
     expect(screen.getAllByText(/not in totals/i).length).toBeGreaterThan(0);
+  });
+
+  it("adds, collapses, resizes, reorders, and removes cards in edit mode", async () => {
+    const user = userEvent.setup();
+    renderOverview();
+
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    expect(screen.getByRole("heading", { name: "Arrange your overview" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add Top merchants card" }));
+    expect(screen.getByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add Top merchants card" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Summary" }));
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Summary" }));
+    expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
+
+    const heroResize = screen.getByRole("button", {
+      name: /Resize Net position\. 7 columns by 7 rows\./,
+    });
+    heroResize.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(
+      screen.getByRole("button", { name: /Resize Net position\. 8 columns by 7 rows\./ }),
+    ).toBeInTheDocument();
+
+    const order = () =>
+      Array.from(document.querySelectorAll<HTMLElement>(".overview-card")).map(
+        (element) => element.dataset.cardKind,
+      );
+    screen.getByRole("button", { name: /Reorder Summary\./ }).focus();
+    await user.keyboard("{ArrowUp}");
+    expect(order().slice(0, 2)).toEqual(["summary", "net-position"]);
+
+    await user.click(screen.getByRole("button", { name: "Remove Summary" }));
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Summary card" })).toBeInTheDocument();
+  });
+
+  it("renders the optional cards with real data", async () => {
+    const user = userEvent.setup();
+    renderOverview();
+
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    for (const title of ["Top categories", "Top merchants", "Spending pace", "Other currencies"]) {
+      await user.click(screen.getByRole("button", { name: `Add ${title} card` }));
+    }
+    expect(screen.getByRole("heading", { name: "Top categories" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Spending pace" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Other currencies" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("list", { name: "Top categories by gross spending" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Other-currency balances" })).toBeInTheDocument();
+  });
+
+  it("publishes layout changes for persistence when controlled", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <OverviewView
+        dashboard={mockDashboard("demo", "2026-10")}
+        theme={getTheme("ledger")}
+        onAddAccount={vi.fn()}
+        onOpenAccounts={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onOpenTransactions={vi.fn()}
+        overviewLayout={defaultOverviewLayout()}
+        onOverviewLayoutChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    await user.click(screen.getByRole("button", { name: "Add Top categories card" }));
+    expect(onChange).toHaveBeenCalledOnce();
+    const next = onChange.mock.calls[0][0] as OverviewLayout;
+    expect(next.cards.some((card) => card.kind === "top-categories")).toBe(true);
+  });
+
+  it("keeps the arrangement when the theme changes", async () => {
+    const user = userEvent.setup();
+    const dashboard = mockDashboard("demo", "2026-10");
+    const callbacks = renderOverview("ledger", dashboard);
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    await user.click(screen.getByRole("button", { name: "Remove Summary" }));
+    await user.click(screen.getByRole("button", { name: "Add Spending pace card" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("heading", { name: "Spending pace" })).toBeInTheDocument();
+
+    callbacks.rerender(
+      <OverviewView
+        dashboard={dashboard}
+        theme={getTheme("graphite")}
+        onAddAccount={callbacks.onAddAccount}
+        onOpenAccounts={callbacks.onOpenAccounts}
+        onOpenSettings={callbacks.onOpenSettings}
+        onOpenTransactions={callbacks.onOpenTransactions}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Spending pace" })).toBeInTheDocument();
   });
 });

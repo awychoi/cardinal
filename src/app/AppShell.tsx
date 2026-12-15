@@ -12,6 +12,7 @@ import { OverviewView } from "../features/dashboard/OverviewView";
 import { OverviewSkeleton } from "../features/dashboard/OverviewSkeleton";
 import { AccountsView } from "../features/dashboard/AccountsView";
 import { LedgerView } from "../features/dashboard/LedgerView";
+import { useOverviewLayoutPersistence } from "../features/dashboard/useOverviewLayoutPersistence";
 import {
   SettingsView,
   type AccountsTabId,
@@ -144,6 +145,10 @@ export function AppShell({
     accountsTab?: AccountsTabId;
   } | null>(null);
   const [liveMessage, setLiveMessage] = useState("");
+  const [overviewLayout, setOverviewLayout] = useOverviewLayoutPersistence(
+    vault.settings,
+    onSettingsChanged,
+  );
   const mainRef = useRef<HTMLElement>(null);
   const previousView = useRef<View | null>(null);
   const previousMonth = useRef<string | null>(null);
@@ -778,6 +783,8 @@ export function AppShell({
                 dismissedMissingBalance={missingBalanceDismissed}
                 onDismissMissingBalance={dismissMissingBalance}
                 onRestoreMissingBalance={restoreMissingBalance}
+                overviewLayout={overviewLayout}
+                onOverviewLayoutChange={setOverviewLayout}
               />
             ) : view === "accounts" ? (
               <AccountsView

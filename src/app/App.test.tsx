@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { __resetMockBridge, __setMockSettings, __setMockVaultState } from "../mocks/bridge";
 import { archiveMockAccount, createMockAccount, mockAccounts, mockDashboard } from "../mocks/data";
+import { command } from "../lib/bridge";
 
 async function unlock() {
   const user = userEvent.setup();
@@ -181,10 +182,45 @@ describe("app shell", () => {
     );
 
     await user.click(within(nav).getByRole("button", { name: "Overview" }));
-    await user.click(await screen.findByRole("button", { name: "See the details →" }));
+    await user.click(await screen.findByRole("button", { name: "Expand Month totals" }));
     expect(screen.getByText("Pending rows · all currencies")).toBeInTheDocument();
     const allRows = screen.getByText("All rows · all currencies").closest("div") as HTMLElement;
     expect(allRows).toHaveTextContent(String(dashboard.summary.rowCount));
+  });
+
+  it("keeps a customized overview through view changes, theme changes, and a lock cycle", async () => {
+    const user = await unlock();
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    await user.click(screen.getByRole("button", { name: "Remove Summary" }));
+    await user.click(screen.getByRole("button", { name: "Add Top merchants card" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(async () => {
+      const { settings } = await command("settings_get", {});
+      expect(settings.overviewLayout?.cards.some((card) => card.kind === "summary")).toBe(false);
+      expect(settings.overviewLayout?.cards.some((card) => card.kind === "top-merchants")).toBe(
+        true,
+      );
+    });
+
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(nav).getByRole("button", { name: "Accounts" }));
+    expect(await screen.findByRole("heading", { name: "Accounts", level: 1 })).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Overview" }));
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
+
+    // Two toggles always land on dark, whichever appearance the test OS reports.
+    await user.click(screen.getByRole("button", { name: /appearance/i }));
+    await user.click(screen.getByRole("button", { name: /appearance/i }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Lock now" }));
+    await user.click(await screen.findByRole("button", { name: "Unlock vault" }));
+    expect(await screen.findByRole("heading", { name: "Top merchants" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Summary" })).not.toBeInTheDocument();
   });
 
   it("walks the onboarding wizard by skipping every optional step", async () => {

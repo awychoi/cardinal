@@ -89,9 +89,7 @@ test.describe("accessibility interactions (browser mock)", () => {
     await expect(page.locator("#accounts-title")).toBeFocused();
   });
 
-  test("opens the deeper details with reduced motion and focus on the summary", async ({
-    page,
-  }) => {
+  test("opens layout editing with reduced motion and focus on the panel", async ({ page }) => {
     await openUnlocked(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(() => {
@@ -108,9 +106,9 @@ test.describe("accessibility interactions (browser mock)", () => {
     await page.getByRole("button", { name: "Unlock vault" }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
-    await page.getByRole("button", { name: "See the details →" }).click();
-    const summary = page.locator(".wealth-details > summary");
-    await expect(summary).toBeFocused();
+    await page.getByRole("button", { name: "Manage cards →" }).click();
+    const panel = page.locator(".overview-edit-panel");
+    await expect(panel).toBeFocused();
     const calls = await page.evaluate(
       () => (window as unknown as { __scrollCalls: unknown[] }).__scrollCalls,
     );

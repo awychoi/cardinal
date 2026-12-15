@@ -76,6 +76,8 @@ export type {
   VaultState,
   Settings,
   SettingsPatch,
+  StoredOverviewCard,
+  StoredOverviewLayout,
   SecuritySummary,
   SecurityEvent,
   ThemeChoice,

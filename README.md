@@ -14,8 +14,10 @@ Early and experimental: interfaces and storage formats can change.
 
 - A bank-first balance sheet: cash, card debt, available credit, and a net position that stay current
   regardless of the month you're viewing.
-- An overview — net-position beam, plain-language summary, payments coming up, category mix, and a
-  12-month trend — with exact row counts, utilization, and connection health one disclosure away.
+- A customizable overview: edit the layout to reorder, resize, collapse, add, or remove cards —
+  net position, summary, accounts, payments, category mix, trend, utilization, month totals, top
+  categories and merchants, spending pace, and other currencies. Cards reveal more detail as they
+  grow, and the arrangement is saved in encrypted settings across themes and relaunches.
 - Calendar-month spending across credit cards and bank accounts, kept separate from statement cycles.
 - An encrypted ledger, unlocked with a passphrase typed into a native macOS sheet — never stored.
 - Plaid links credit and depository accounts. Manual bank accounts accept a point-in-time cash

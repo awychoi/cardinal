@@ -1,0 +1,878 @@
+/* ---------- Editable overview cards ---------- */
+
+.overview-card-grid {
+  align-items: stretch;
+  display: grid;
+  gap: var(--gap);
+  grid-auto-rows: var(--overview-row-h, 56px);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.overview-card-grid.is-gesturing {
+  user-select: none;
+}
+
+.overview-card {
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-panel);
+  display: flex;
+  flex-direction: column;
+  grid-column: span var(--card-width, 12);
+  grid-row: span var(--card-height, 5);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  transition:
+    border-color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease),
+    opacity var(--motion-fast) var(--ease);
+}
+
+.overview-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.overview-card[data-kind="summary"] {
+  border-color: var(--border-strong);
+  border-left: 3px solid var(--accent);
+  box-shadow: var(--shadow-1);
+}
+
+.overview-card-grid.is-editing .overview-card {
+  border-color: var(--accent-line);
+}
+
+.overview-card-grid.is-editing .overview-card:hover {
+  border-color: var(--accent);
+}
+
+/* The edit chrome eats a little height; trim padding rather than clip rows. */
+.overview-card.is-editing .wealth-hero {
+  padding-bottom: 16px;
+  padding-top: 18px;
+}
+
+.overview-card.is-editing .quick-read {
+  gap: 10px;
+  padding-bottom: 18px;
+  padding-top: 18px;
+}
+
+.overview-card.is-editing .accounts-glance,
+.overview-card.is-editing .overview-due,
+.overview-card.is-editing .overview-panel {
+  padding-bottom: 16px;
+  padding-top: 16px;
+}
+
+.overview-card.is-editing .overview-attention,
+.overview-card.is-editing .overview-utilization,
+.overview-card.is-editing .month-details {
+  padding: 14px 16px;
+}
+
+.overview-card[data-dragging="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.overview-card[data-drop-target="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.overview-card-body {
+  container-name: overview-card;
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.overview-card-body > * {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The wrapper owns the card face; old panel borders stay out of the way. */
+.overview-card .wealth-hero,
+.overview-card .quick-read,
+.overview-card .accounts-glance,
+.overview-card .wealth-panel,
+.overview-card .overview-attention,
+.overview-card .overview-utilization,
+.overview-card .month-details,
+.overview-card .overview-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.overview-card .overview-attention {
+  align-content: start;
+  background: var(--surface);
+  border-left: 3px solid var(--warning);
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+}
+
+.overview-card .month-details {
+  align-content: start;
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+}
+
+/* ---------- Card chrome ---------- */
+
+.overview-card-chrome {
+  align-items: center;
+  background: var(--surface-2);
+  border-bottom: var(--border-width) solid var(--border);
+  color: var(--text-2);
+  display: flex;
+  flex: none;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 6px;
+}
+
+.overview-card.is-collapsed .overview-card-chrome {
+  border-bottom: 0;
+  flex: 1;
+}
+
+.overview-card-chrome-title {
+  flex: 1;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.overview-card-size {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.overview-card-chrome-actions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.overview-card-handle,
+.overview-card-collapse,
+.overview-card-remove {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  height: 26px;
+  place-items: center;
+  width: 26px;
+}
+
+.overview-card-handle {
+  color: var(--accent-ink);
+  cursor: grab;
+  touch-action: none;
+}
+
+.overview-card-handle:active {
+  cursor: grabbing;
+}
+
+.overview-card-handle:hover,
+.overview-card-collapse:hover,
+.overview-card-remove:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.overview-card-remove:hover {
+  color: var(--danger);
+}
+
+.overview-card-handle svg,
+.overview-card-collapse svg,
+.overview-card-remove svg {
+  height: 14px;
+  width: 14px;
+}
+
+.overview-card-handle:focus-visible,
+.overview-card-collapse:focus-visible,
+.overview-card-remove:focus-visible {
+  outline-offset: -3px;
+}
+
+.overview-card-resize {
+  align-items: center;
+  background: var(--surface);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: 7px 0 var(--radius-panel) 0;
+  bottom: 0;
+  color: var(--muted);
+  cursor: nwse-resize;
+  display: grid;
+  height: 26px;
+  place-items: center;
+  position: absolute;
+  right: 0;
+  touch-action: none;
+  width: 26px;
+  z-index: 3;
+}
+
+.overview-card-resize:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.overview-card-resize:focus-visible {
+  outline-offset: -3px;
+}
+
+.overview-card-resize svg {
+  height: 13px;
+  width: 13px;
+}
+
+/* ---------- Edit panel ---------- */
+
+.overview-edit-panel {
+  align-items: start;
+  background: var(--surface);
+  border: var(--border-width) dashed var(--accent-line);
+  border-radius: var(--radius-panel);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  padding: 16px 18px;
+  scroll-margin-top: 84px;
+}
+
+.overview-edit-panel:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.overview-edit-copy {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.overview-edit-copy h2 {
+  font-size: 20px;
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  margin: 2px 0 4px;
+}
+
+.overview-edit-copy p {
+  color: var(--text-2);
+  font-size: 12px;
+  margin: 0;
+  max-width: 62ch;
+}
+
+.overview-edit-copy .eyebrow {
+  margin: 0;
+}
+
+.overview-edit-library {
+  align-content: start;
+  display: grid;
+  flex: 1 1 280px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overview-edit-library-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.overview-add-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.overview-add-card {
+  align-items: center;
+  background: var(--surface-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11.5px;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+}
+
+.overview-add-card span:first-child {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.overview-add-card:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.overview-edit-actions {
+  align-items: start;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.overview-empty-cards {
+  align-items: start;
+  background: var(--surface);
+  border: var(--border-width) dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 28px;
+}
+
+.overview-empty-cards h2 {
+  font-size: 24px;
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  margin: 0;
+}
+
+.overview-empty-cards p {
+  margin: 0;
+  max-width: 54ch;
+}
+
+.overview-empty-cards .eyebrow {
+  margin: 0;
+}
+
+/* ---------- Size-aware card content ---------- */
+
+.overview-card[data-card-width="narrow"] .hero-value {
+  font-size: clamp(28px, 8vw, 34px);
+}
+
+.overview-card[data-card-width="regular"] .hero-value {
+  font-size: clamp(38px, 5vw, 48px);
+}
+
+.overview-card[data-card-width="narrow"] .quick-read-watermark {
+  display: none;
+}
+
+/* Keep two glance columns on a genuinely wide card even when the window uses
+   the old narrow-window rules; card width classes below still stack short cards. */
+.overview-card[data-kind="accounts"] .glance-columns {
+  column-gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.overview-card[data-kind="accounts"] .glance-column + .glance-column {
+  border-left: 1px dashed var(--border);
+  border-top: 0;
+  padding-left: 18px;
+  padding-top: 0;
+}
+
+.overview-card[data-card-width="narrow"] .glance-columns,
+.overview-card[data-card-width="regular"] .glance-columns {
+  grid-template-columns: 1fr;
+}
+
+.overview-card[data-card-width="narrow"] .glance-column + .glance-column,
+.overview-card[data-card-width="regular"] .glance-column + .glance-column {
+  border-left: 0;
+  border-top: 1px dashed var(--border);
+  padding-left: 0;
+  padding-top: 10px;
+}
+
+.overview-card[data-card-width="narrow"] .month-details-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 10px;
+}
+
+.overview-card[data-card-width="narrow"] .month-details-stats div:nth-child(odd) {
+  border-left: 0;
+  padding-left: 0;
+}
+
+.overview-card[data-card-width="regular"] .month-details-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  row-gap: 12px;
+}
+
+.overview-card[data-card-width="regular"] .month-details-stats div:nth-child(5) {
+  border-left: 0;
+  padding-left: 0;
+}
+
+.overview-card[data-card-width="narrow"] .due-columns {
+  display: none;
+}
+
+.overview-card[data-card-width="narrow"] .due-item {
+  grid-template-areas:
+    "date name name"
+    ". balance amount";
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  row-gap: 3px;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-date {
+  grid-area: date;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-name {
+  grid-area: name;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-balance {
+  grid-area: balance;
+  justify-self: start;
+  text-align: left;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-balance::before {
+  color: var(--muted);
+  content: "Balance ";
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-amount {
+  grid-area: amount;
+}
+
+.overview-card[data-card-width="narrow"] .due-item-amount::before {
+  color: var(--muted);
+  content: "Min due ";
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* The due list turns into two-line rows when the card itself is narrow, even
+   if the window is wide enough that the old viewport rules do not fire. */
+@container overview-card (max-width: 420px) {
+  .overview-panel-head {
+    flex-wrap: wrap;
+  }
+
+  .overview-panel-head h2 {
+    white-space: nowrap;
+  }
+
+  .due-total {
+    font-size: 18px;
+  }
+
+  .due-total-currency {
+    display: none;
+  }
+
+  .due-strip,
+  .due-columns {
+    display: none;
+  }
+
+  .due-item {
+    grid-template-areas:
+      "date name name"
+      ". balance amount";
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .due-item-date {
+    grid-area: date;
+  }
+
+  .due-item-name {
+    grid-area: name;
+  }
+
+  .due-item-balance {
+    grid-area: balance;
+    justify-self: start;
+    text-align: left;
+  }
+
+  .due-item-balance::before {
+    color: var(--muted);
+    content: "Balance ";
+    font-family: var(--font-sans);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .due-item-amount {
+    grid-area: amount;
+  }
+
+  .due-item-amount::before {
+    color: var(--muted);
+    content: "Min due ";
+    font-family: var(--font-sans);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+}
+
+.overview-card[data-card-width="narrow"] .attention-item {
+  align-items: start;
+  flex-direction: column;
+}
+
+.overview-card[data-card-width="narrow"] .utilization-row {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 4px;
+}
+
+.overview-card[data-card-width="narrow"] .utilization-label {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.overview-card[data-card-width="narrow"] .utilization-share {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.overview-card[data-card-width="narrow"] .utilization-track {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.overview-card[data-card-width="narrow"] .utilization-value {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-self: start;
+}
+
+.overview-card[data-card-width="narrow"] .ranked-spend-item {
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+}
+
+.overview-card[data-card-width="narrow"] .ranked-spend-track {
+  display: none;
+}
+
+.overview-card[data-card-width="narrow"] .currency-row {
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+
+.overview-card[data-card-width="narrow"] .currency-note {
+  display: none;
+}
+
+.overview-card[data-card-width="narrow"] .pace-stats {
+  grid-template-columns: 1fr;
+}
+
+.overview-card[data-card-width="wide"] .pace-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.overview-card[data-card-width="narrow"] .trend-summary,
+.overview-card[data-card-width="regular"] .trend-summary {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overview-card[data-card-width="narrow"] .trend-summary-side,
+.overview-card[data-card-width="regular"] .trend-summary-side {
+  justify-content: flex-start;
+}
+
+/* Chart geometry follows the saved height. */
+.overview-card .trend-bars {
+  height: clamp(84px, calc(var(--card-rows, 5) * 26px), 240px);
+}
+
+.overview-card[data-kind="composition"] .ring-visual {
+  width: min(100%, var(--ring-size, 220px));
+}
+
+.overview-card[data-kind="composition"] .ring-total {
+  font-size: clamp(14px, calc(var(--ring-size, 220px) * 0.15), 25px);
+}
+
+.overview-card[data-kind="composition"][data-card-height="short"] .chart-legend,
+.overview-card[data-kind="composition"][data-card-height="short"] .chart-footnote,
+.overview-card[data-kind="composition"][data-card-height="short"] .chart-heading {
+  display: none;
+}
+
+.overview-card[data-kind="composition"][data-card-height="short"] .ranked-item:nth-child(n + 4) {
+  display: none;
+}
+
+.overview-card[data-card-height="short"] .trend-summary-lead strong {
+  font-size: 22px;
+}
+
+.overview-card[data-card-height="short"] .pace-note {
+  display: none;
+}
+
+.overview-card[data-card-height="short"] .pace-stat dd {
+  font-size: 15px;
+}
+
+/* ---------- New cards ---------- */
+
+.ranked-spend-head,
+.pace-head,
+.currencies-head {
+  align-items: baseline;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.ranked-spend-head h2,
+.pace-head h2,
+.currencies-head h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: var(--display-tracking);
+  line-height: 1.05;
+  margin: 0;
+}
+
+.ranked-spend-head .eyebrow,
+.pace-head .eyebrow,
+.currencies-head .eyebrow {
+  margin: 0 0 2px;
+}
+
+.ranked-spend-head .fine-print,
+.currencies-head .fine-print {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.ranked-spend-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ranked-spend-item {
+  align-items: center;
+  display: grid;
+  font-size: 12px;
+  gap: 8px;
+  grid-template-columns: 22px minmax(0, 1.2fr) minmax(40px, 1fr) auto auto;
+}
+
+.ranked-spend-rank {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.ranked-spend-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.ranked-spend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranked-spend-meta {
+  color: var(--muted);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranked-spend-track {
+  background: var(--surface-2);
+  border-radius: 4px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.ranked-spend-fill {
+  border-radius: 4px;
+  display: block;
+  height: 100%;
+  min-width: 2px;
+}
+
+.ranked-spend-value,
+.ranked-spend-share {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ranked-spend-share {
+  color: var(--muted);
+  text-align: right;
+}
+
+.ranked-spend-card .chart-footnote,
+.currencies-card .currency-foot {
+  margin-top: auto;
+}
+
+.pace-stats {
+  display: grid;
+  gap: 10px 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.pace-stat {
+  border-left: var(--border-width) solid var(--border);
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding-left: 10px;
+}
+
+.pace-stat dt {
+  color: var(--muted);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pace-stat dd {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pace-note {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.currency-list {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.currency-row {
+  align-items: baseline;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  padding: 8px 0;
+}
+
+.currency-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.currency-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.currency-value {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+}
+
+.currency-note {
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.overview-theme-hidden {
+  align-content: start;
+  display: grid;
+  gap: 6px;
+}
+
+.overview-theme-hidden .eyebrow {
+  margin: 0;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1020px) {
+  .overview-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 660px) {
+  .overview-card .hero-mini-stats-four {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-edit-actions {
+    margin-left: 0;
+  }
+}

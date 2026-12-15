@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono_tz::Tz;
 use rusqlite::Connection;
@@ -32,6 +32,31 @@ pub enum NavigationStyle {
     Topbar,
 }
 
+/// One card on the overview grid. `kind` is a stable slug from the front-end
+/// card catalogue, never a path or a style. Sizes are in twelve-column grid
+/// units and vertical row units. Collapsing hides the body while preserving the
+/// expanded size, so expanding restores the card as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OverviewCard {
+    pub kind: String,
+    pub width: u8,
+    pub height: u8,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+/// The saved overview arrangement. `version` leaves room for a future layout
+/// shape without silently interpreting it as this one. A missing layout (None
+/// on Settings) means the built-in default cards, so a fresh vault writes
+/// nothing extra and a saved empty list still means "no cards".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OverviewLayout {
+    pub version: u8,
+    pub cards: Vec<OverviewCard>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -56,6 +81,9 @@ pub struct Settings {
     /// Notice ids the user explicitly dismissed. Persisted in the encrypted
     /// settings table so a dismissal survives lock, unlock, and relaunch.
     pub dismissed_notices: Vec<String>,
+    /// Saved overview card arrangement. None keeps the built-in default cards;
+    /// Some(empty) means the user removed every card.
+    pub overview_layout: Option<OverviewLayout>,
 }
 
 impl Settings {
@@ -83,6 +111,7 @@ impl Default for Settings {
             last_backup_at: None,
             last_backup_status: None,
             dismissed_notices: Vec::new(),
+            overview_layout: None,
         }
     }
 }
@@ -101,6 +130,7 @@ pub struct SettingsPatch {
     pub sync_on_launch: Option<bool>,
     pub backup_retention_daily: Option<u32>,
     pub dismissed_notices: Option<Vec<String>>,
+    pub overview_layout: Option<OverviewLayout>,
 }
 
 const KEYS: &[&str] = &[
@@ -119,11 +149,32 @@ const KEYS: &[&str] = &[
     "lastBackupAt",
     "lastBackupStatus",
     "dismissedNotices",
+    "overviewLayout",
 ];
 
 /// Only notices the UI can actually ask to dismiss. Unknown ids are rejected so
 /// the encrypted settings table cannot be used as arbitrary scratch storage.
 const DISMISSIBLE_NOTICES: &[&str] = &["missing_balance"];
+
+/// Card kinds the bundled catalogue can render. Unknown kinds are rejected so
+/// the encrypted settings table cannot be used as arbitrary scratch storage;
+/// a new card kind is added here and in the renderer together.
+const OVERVIEW_CARD_KINDS: &[&str] = &[
+    "net-position",
+    "summary",
+    "accounts",
+    "upcoming",
+    "composition",
+    "trend",
+    "attention",
+    "utilization",
+    "month-totals",
+    "top-categories",
+    "top-merchants",
+    "pace",
+    "currencies",
+];
+const MAX_OVERVIEW_CARDS: usize = 24;
 
 pub fn load_settings(conn: &Connection) -> AppResult<Settings> {
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
@@ -188,6 +239,9 @@ pub fn load_settings(conn: &Connection) -> AppResult<Settings> {
     if let Some(v) = take!("dismissedNotices") {
         settings.dismissed_notices = v;
     }
+    if let Some(v) = take!("overviewLayout") {
+        settings.overview_layout = v;
+    }
     // Values that must never be weakened are pinned here.
     settings.lock_on_system_events = true;
     settings.content_protection = true;
@@ -250,6 +304,31 @@ pub fn validate_settings(settings: &Settings) -> AppResult<()> {
     {
         return Err(AppError::InvalidInput("dismissed notices"));
     }
+    if let Some(layout) = &settings.overview_layout {
+        validate_overview_layout(layout)?;
+    }
+    Ok(())
+}
+
+fn validate_overview_layout(layout: &OverviewLayout) -> AppResult<()> {
+    if layout.version != 1 {
+        return Err(AppError::InvalidInput("overview layout version"));
+    }
+    if layout.cards.len() > MAX_OVERVIEW_CARDS {
+        return Err(AppError::InvalidInput("overview card count"));
+    }
+    let mut seen = HashSet::new();
+    for card in &layout.cards {
+        if !OVERVIEW_CARD_KINDS.contains(&card.kind.as_str()) {
+            return Err(AppError::InvalidInput("overview card kind"));
+        }
+        if !(1..=12).contains(&card.width) || !(1..=12).contains(&card.height) {
+            return Err(AppError::InvalidInput("overview card size"));
+        }
+        if !seen.insert(card.kind.as_str()) {
+            return Err(AppError::InvalidInput("duplicate overview card"));
+        }
+    }
     Ok(())
 }
 
@@ -288,6 +367,9 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> AppResult<Settin
     if let Some(v) = patch.dismissed_notices {
         next.dismissed_notices = v;
     }
+    if let Some(v) = patch.overview_layout {
+        next.overview_layout = Some(v);
+    }
     validate_settings(&next)?;
     Ok(next)
 }
@@ -295,7 +377,7 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> AppResult<Settin
 pub fn save_settings(conn: &Connection, settings: &Settings) -> AppResult<()> {
     validate_settings(settings)?;
     let now = now_rfc3339();
-    let pairs: [(&str, String); 15] = [
+    let pairs: [(&str, String); 16] = [
         (
             "timezone",
             serde_json::to_string(&settings.timezone).map_err(|_| AppError::Internal)?,
@@ -358,6 +440,10 @@ pub fn save_settings(conn: &Connection, settings: &Settings) -> AppResult<()> {
         (
             "dismissedNotices",
             serde_json::to_string(&settings.dismissed_notices).map_err(|_| AppError::Internal)?,
+        ),
+        (
+            "overviewLayout",
+            serde_json::to_string(&settings.overview_layout).map_err(|_| AppError::Internal)?,
         ),
     ];
     let tx = conn.unchecked_transaction()?;
@@ -509,6 +595,85 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[test]
+    fn overview_layout_is_validated_and_patchable() {
+        let s = Settings::default();
+        assert!(s.overview_layout.is_none());
+
+        let layout = OverviewLayout {
+            version: 1,
+            cards: vec![
+                OverviewCard {
+                    kind: "net-position".into(),
+                    width: 7,
+                    height: 7,
+                    collapsed: false,
+                },
+                OverviewCard {
+                    kind: "summary".into(),
+                    width: 5,
+                    height: 7,
+                    collapsed: true,
+                },
+            ],
+        };
+        let next = apply_patch(
+            &s,
+            SettingsPatch {
+                overview_layout: Some(layout.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.overview_layout, Some(layout));
+
+        // The saved JSON shape is camelCase and an omitted collapsed flag means
+        // expanded, so an older saved card still loads.
+        let parsed: OverviewLayout = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "cards": [{ "kind": "trend", "width": 7, "height": 5 }]
+        }))
+        .unwrap();
+        assert!(!parsed.cards[0].collapsed);
+
+        for bad in [
+            serde_json::json!({ "version": 2, "cards": [] }),
+            serde_json::json!({
+                "version": 1,
+                "cards": [{ "kind": "mystery", "width": 5, "height": 5, "collapsed": false }]
+            }),
+            serde_json::json!({
+                "version": 1,
+                "cards": [{ "kind": "trend", "width": 0, "height": 5, "collapsed": false }]
+            }),
+            serde_json::json!({
+                "version": 1,
+                "cards": [{ "kind": "trend", "width": 5, "height": 13, "collapsed": false }]
+            }),
+            serde_json::json!({
+                "version": 1,
+                "cards": [
+                    { "kind": "trend", "width": 5, "height": 5, "collapsed": false },
+                    { "kind": "trend", "width": 6, "height": 5, "collapsed": false }
+                ]
+            }),
+        ] {
+            let patch: SettingsPatch =
+                serde_json::from_value(serde_json::json!({ "overviewLayout": bad })).unwrap();
+            assert!(apply_patch(&s, patch).is_err());
+        }
+
+        let unknown_field = serde_json::from_value::<SettingsPatch>(serde_json::json!({
+            "overviewLayout": {
+                "version": 1,
+                "cards": [
+                    { "kind": "trend", "width": 5, "height": 5, "collapsed": false, "extra": 1 }
+                ]
+            }
+        }));
+        assert!(unknown_field.is_err());
     }
 
     #[test]

@@ -49,6 +49,28 @@ export const zThemeId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 export const zCloseBehavior = z.enum(["unset", "hide", "quit"]);
 export const zNavigation = z.enum(["sidebar", "topbar"]);
 
+/**
+ * Saved overview arrangement. The card `kind` is a front-end catalogue slug;
+ * unknown kinds from a newer build are ignored by the renderer, never executed
+ * or turned into a selector. `collapsed` keeps the expanded height so
+ * expanding a card restores the size the user chose.
+ */
+export const zOverviewCard = z
+  .object({
+    kind: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    width: z.number().int().min(1).max(12),
+    height: z.number().int().min(1).max(12),
+    collapsed: z.boolean(),
+  })
+  .strict();
+
+export const zOverviewLayout = z
+  .object({
+    version: z.literal(1),
+    cards: z.array(zOverviewCard).max(24),
+  })
+  .strict();
+
 export const zSettings = z
   .object({
     timezone: z.string().min(1).max(64),
@@ -67,6 +89,8 @@ export const zSettings = z
     lastBackupStatus: z.string().nullable(),
     /** Notice ids dismissed by the user, persisted encrypted with settings. */
     dismissedNotices: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).max(16),
+    /** Null keeps the built-in default cards; an empty list means no cards. */
+    overviewLayout: zOverviewLayout.nullable(),
   })
   .strict();
 
@@ -126,6 +150,7 @@ export const zSettingsPatch = z
       .array(z.string().regex(/^[a-z0-9_]{1,64}$/))
       .max(16)
       .optional(),
+    overviewLayout: zOverviewLayout.optional(),
   })
   .strict();
 
@@ -891,6 +916,8 @@ export type PlaidVerificationReport = z.infer<typeof zPlaidVerificationReport>;
 
 export type Settings = z.infer<typeof zSettings>;
 export type SettingsPatch = z.infer<typeof zSettingsPatch>;
+export type StoredOverviewCard = z.infer<typeof zOverviewCard>;
+export type StoredOverviewLayout = z.infer<typeof zOverviewLayout>;
 export type SecuritySummary = z.infer<typeof zSecuritySummary>;
 export type VaultState = z.infer<typeof zVaultState>;
 export type SecurityEvent = z.infer<typeof zSecurityEvent>;

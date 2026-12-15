@@ -1,4 +1,5 @@
 import { formatMoney } from "../../../lib/formatting";
+import type { CSSProperties } from "react";
 import { ChartLegend } from "./ChartLegend";
 import { ChartTable } from "./ChartTable";
 import { ringSlices, type ChartDatum } from "./chartMath";
@@ -16,6 +17,8 @@ export function CategoryRing({
   netMinor,
   currency = "USD",
   title = "Where it went",
+  visualSizePx,
+  maxLegendItems,
 }: {
   data: ChartDatum[];
   totalMinor: number;
@@ -23,9 +26,16 @@ export function CategoryRing({
   netMinor: number;
   currency?: string;
   title?: string;
+  /** Ring diameter in pixels; the card height picks this so the legend fits. */
+  visualSizePx?: number;
+  /** Legend rows that fit; the remaining categories stay in the hidden table. */
+  maxLegendItems?: number;
 }) {
   const slices = ringSlices(data.map((item) => item.share));
   const empty = data.length === 0 || totalMinor <= 0;
+  const legendItems =
+    maxLegendItems === undefined ? data : data.slice(0, Math.max(0, maxLegendItems));
+  const moreCategories = data.length - legendItems.length;
   const ariaLabel = empty
     ? "No posted spending in this month."
     : `Gross spending by category: ${data
@@ -36,7 +46,19 @@ export function CategoryRing({
         .join("; ")}. Total ${formatMoney(totalMinor, currency)}.`;
 
   return (
-    <figure className="chart chart-ring">
+    <figure
+      className="chart chart-ring"
+      style={
+        visualSizePx === undefined
+          ? undefined
+          : ({ "--ring-size": `${visualSizePx}px` } as CSSProperties)
+      }
+      title={
+        moreCategories > 0
+          ? `${moreCategories} more categor${moreCategories === 1 ? "y" : "ies"} — make this card taller`
+          : undefined
+      }
+    >
       <figcaption className="chart-heading">{title}</figcaption>
       <div className="ring-visual">
         <svg className="ring-svg" viewBox="0 0 42 42" role="img" aria-label={ariaLabel}>
@@ -71,7 +93,7 @@ export function CategoryRing({
         <p className="chart-empty">No posted spending this month.</p>
       ) : (
         <>
-          <ChartLegend items={data} currency={currency} />
+          {legendItems.length > 0 ? <ChartLegend items={legendItems} currency={currency} /> : null}
           <p className="chart-footnote">
             {refundsMinor < 0
               ? `${formatMoney(Math.abs(refundsMinor), currency)} refunds → ${formatMoney(

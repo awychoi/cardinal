@@ -124,6 +124,61 @@
   text-transform: uppercase;
 }
 
+.ring-body {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: calc(var(--gap) * 0.9);
+  min-height: 0;
+  min-width: 0;
+}
+
+.ring-body-stacked {
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+
+.ring-body-side {
+  flex-direction: row;
+}
+
+.ring-body > .ring-visual {
+  flex: none;
+  margin: 0;
+  max-width: 100%;
+  width: var(--ring-size, 220px);
+}
+
+.ring-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--gap) * 0.6);
+  min-width: 0;
+}
+
+.ring-body-side .ring-side {
+  justify-content: center;
+}
+
+.ring-body-stacked .ring-side {
+  flex: none;
+  width: 100%;
+}
+
+.chart-ring .chart-legend {
+  grid-template-columns: repeat(var(--legend-columns, 1), minmax(0, 1fr));
+}
+
+.chart-ring .ring-total {
+  font-size: clamp(16px, calc(var(--ring-size, 220px) * 0.17), 64px);
+}
+
+.chart-ring .ring-caption {
+  font-size: clamp(9px, calc(var(--ring-size, 220px) * 0.045), 14px);
+}
+
 /* Trend */
 
 .trend-plot {

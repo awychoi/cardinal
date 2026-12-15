@@ -679,20 +679,6 @@
   height: clamp(84px, calc(var(--card-rows, 5) * 26px), 240px);
 }
 
-.overview-card[data-kind="composition"] .ring-visual {
-  width: min(100%, var(--ring-size, 220px));
-}
-
-.overview-card[data-kind="composition"] .ring-total {
-  font-size: clamp(14px, calc(var(--ring-size, 220px) * 0.15), 25px);
-}
-
-.overview-card[data-kind="composition"][data-card-height="short"] .chart-legend,
-.overview-card[data-kind="composition"][data-card-height="short"] .chart-footnote,
-.overview-card[data-kind="composition"][data-card-height="short"] .chart-heading {
-  display: none;
-}
-
 .overview-card[data-kind="composition"][data-card-height="short"] .ranked-item:nth-child(n + 4) {
   display: none;
 }

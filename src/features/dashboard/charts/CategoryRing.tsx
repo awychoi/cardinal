@@ -19,6 +19,8 @@ export function CategoryRing({
   title = "Where it went",
   visualSizePx,
   maxLegendItems,
+  layoutMode = "stacked",
+  legendColumns = 1,
 }: {
   data: ChartDatum[];
   totalMinor: number;
@@ -30,6 +32,10 @@ export function CategoryRing({
   visualSizePx?: number;
   /** Legend rows that fit; the remaining categories stay in the hidden table. */
   maxLegendItems?: number;
+  /** Side-by-side puts the legend next to the ring; stacked puts it below. */
+  layoutMode?: "side" | "stacked";
+  /** Legend columns in the stacked layout (two columns saves vertical room). */
+  legendColumns?: number;
 }) {
   const slices = ringSlices(data.map((item) => item.share));
   const empty = data.length === 0 || totalMinor <= 0;
@@ -49,9 +55,10 @@ export function CategoryRing({
     <figure
       className="chart chart-ring"
       style={
-        visualSizePx === undefined
-          ? undefined
-          : ({ "--ring-size": `${visualSizePx}px` } as CSSProperties)
+        {
+          ...(visualSizePx === undefined ? {} : { "--ring-size": `${visualSizePx}px` }),
+          "--legend-columns": legendColumns,
+        } as CSSProperties
       }
       title={
         moreCategories > 0
@@ -60,61 +67,69 @@ export function CategoryRing({
       }
     >
       <figcaption className="chart-heading">{title}</figcaption>
-      <div className="ring-visual">
-        <svg className="ring-svg" viewBox="0 0 42 42" role="img" aria-label={ariaLabel}>
-          <circle className="ring-track" cx="21" cy="21" r="15.9155" />
-          {empty
-            ? null
-            : slices.map((slice, index) =>
-                slice.share > 0 ? (
-                  <circle
-                    key={data[index].key}
-                    className="ring-slice"
-                    cx="21"
-                    cy="21"
-                    r="15.9155"
-                    pathLength={100}
-                    style={{
-                      stroke: data[index].color,
-                      strokeDasharray: `${slice.share} ${100 - slice.share}`,
-                      strokeDashoffset: -slice.offset,
-                    }}
-                  />
-                ) : null,
-              )}
-        </svg>
-        <div className="ring-center" aria-hidden="true">
-          <span className="ring-total">{empty ? "—" : formatMoney(totalMinor, currency)}</span>
-          <span className="ring-caption">{empty ? "no spending" : "gross"}</span>
+      <div className={`ring-body ring-body-${layoutMode}`}>
+        <div className="ring-visual">
+          <svg className="ring-svg" viewBox="0 0 42 42" role="img" aria-label={ariaLabel}>
+            <circle className="ring-track" cx="21" cy="21" r="15.9155" />
+            {empty
+              ? null
+              : slices.map((slice, index) =>
+                  slice.share > 0 ? (
+                    <circle
+                      key={data[index].key}
+                      className="ring-slice"
+                      cx="21"
+                      cy="21"
+                      r="15.9155"
+                      pathLength={100}
+                      style={{
+                        stroke: data[index].color,
+                        strokeDasharray: `${slice.share} ${100 - slice.share}`,
+                        strokeDashoffset: -slice.offset,
+                      }}
+                    />
+                  ) : null,
+                )}
+          </svg>
+          <div className="ring-center" aria-hidden="true">
+            <span className="ring-total">{empty ? "—" : formatMoney(totalMinor, currency)}</span>
+            <span className="ring-caption">{empty ? "no spending" : "gross"}</span>
+          </div>
+        </div>
+        <div className="ring-side">
+          {empty ? (
+            <p className="chart-empty">No posted spending this month.</p>
+          ) : (
+            <>
+              {legendItems.length > 0 ? (
+                <ChartLegend items={legendItems} currency={currency} />
+              ) : null}
+              <p className="chart-footnote">
+                {refundsMinor < 0
+                  ? `${formatMoney(Math.abs(refundsMinor), currency)} refunds → ${formatMoney(
+                      netMinor,
+                      currency,
+                    )} net`
+                  : `${formatMoney(netMinor, currency)} net`}
+              </p>
+            </>
+          )}
         </div>
       </div>
 
-      {empty ? (
-        <p className="chart-empty">No posted spending this month.</p>
-      ) : (
-        <>
-          {legendItems.length > 0 ? <ChartLegend items={legendItems} currency={currency} /> : null}
-          <p className="chart-footnote">
-            {refundsMinor < 0
-              ? `${formatMoney(Math.abs(refundsMinor), currency)} refunds → ${formatMoney(
-                  netMinor,
-                  currency,
-                )} net`
-              : `${formatMoney(netMinor, currency)} net`}
-          </p>
-          <ChartTable
-            caption={`${title}: category spending, gross, refunds, and net`}
-            columns={["Category", "Gross", "Refunds", "Net", "Rows", "Share"]}
-            rows={data.map((item) => [
-              item.label,
-              formatMoney(item.valueMinor, currency),
-              formatMoney(Math.abs(item.refundsMinor), currency),
-              formatMoney(item.netMinor, currency),
-              item.count,
-              `${item.share}%`,
-            ])}
-          />
-        </>
+      {empty ? null : (
+        <ChartTable
+          caption={`${title}: category spending, gross, refunds, and net`}
+          columns={["Category", "Gross", "Refunds", "Net", "Rows", "Share"]}
+          rows={data.map((item) => [
+            item.label,
+            formatMoney(item.valueMinor, currency),
+            formatMoney(Math.abs(item.refundsMinor), currency),
+            formatMoney(item.netMinor, currency),
+            item.count,
+            `${item.share}%`,
+          ])}
+        />
       )}
     </figure>
   );

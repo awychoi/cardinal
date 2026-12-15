@@ -12,15 +12,67 @@ export function CompositionCard({ context, editing, size }: OverviewCardViewProp
   const { dashboard, theme, composition } = context;
   const { summary } = dashboard;
   const variant = theme.options.overview.composition;
-  const [rootRef, height] = useMeasuredHeight<HTMLElement>(estimatedCardBodyHeight(size.rows));
-  // Heading, footnote, chart gaps, and card padding are fixed costs; the
-  // remaining height is shared by the ring and its legend rows.
-  const padding = editing ? 32 : 40;
-  const ringSize = Math.round(Math.min(220, Math.max(88, height * 0.27)));
-  const legendCapacity = Math.max(
-    0,
-    Math.floor((height - padding - 16 - 17 - 29 - ringSize) / 23.5),
+  const [rootRef, height, measuredWidth] = useMeasuredHeight<HTMLElement>(
+    estimatedCardBodyHeight(size.rows),
   );
+
+  // The ring should be the dominant element. Try a side legend first; when the
+  // card is tall enough that a two-column legend below the ring leaves more
+  // room, switch to that. The chosen diameter uses the measured card box, so
+  // resizing the card grows the ring instead of only growing empty space.
+  const measured = measuredWidth > 0 ? measuredWidth : size.columns * 80;
+  const innerWidth = Math.max(0, measured - 40);
+  const innerHeight = Math.max(0, height - (editing ? 32 : 40));
+  const availableHeight = Math.max(0, innerHeight - 16 - 10);
+  const legendItemHeight = 23.5;
+  const sideGap = 10;
+  const footnoteHeight = 17;
+  const ringGap = 8;
+  const maxRingFloor = Math.max(
+    0,
+    Math.min(innerWidth, availableHeight - ringGap - footnoteHeight),
+  );
+  const ringFloor = Math.min(120, maxRingFloor);
+  const sideMin = 176;
+  const sideHorizontalGap = 16;
+  const itemCount = composition.length;
+  const stackedLegendColumns = innerWidth >= 340 ? 2 : 1;
+  let layoutMode: "side" | "stacked" = "stacked";
+  let legendColumns = stackedLegendColumns;
+  let legendCapacity = 0;
+  let ringSize = ringFloor;
+
+  if (itemCount === 0) {
+    ringSize = Math.round(Math.max(ringFloor, Math.min(innerWidth, availableHeight)));
+    legendColumns = 1;
+  } else {
+    const maxStackedRows = Math.max(
+      0,
+      Math.floor(
+        (availableHeight - ringGap - sideGap - footnoteHeight - ringFloor) / legendItemHeight,
+      ),
+    );
+    const stackedCapacity = Math.min(itemCount, maxStackedRows * stackedLegendColumns);
+    const stackedRows = Math.ceil(stackedCapacity / stackedLegendColumns);
+    const stackedRing = Math.min(
+      innerWidth,
+      availableHeight - ringGap - stackedRows * legendItemHeight - sideGap - footnoteHeight,
+    );
+    const sideRing = Math.min(availableHeight, innerWidth - sideHorizontalGap - sideMin);
+    const sideCapacity = Math.min(
+      itemCount,
+      Math.max(0, Math.floor((availableHeight - footnoteHeight - sideGap) / legendItemHeight)),
+    );
+    if (sideRing >= ringFloor && sideRing >= stackedRing) {
+      layoutMode = "side";
+      ringSize = Math.round(sideRing);
+      legendCapacity = sideCapacity;
+      legendColumns = 1;
+    } else {
+      ringSize = Math.round(Math.max(ringFloor, stackedRing));
+      legendCapacity = stackedCapacity;
+    }
+  }
 
   if (variant === "hidden") {
     return (
@@ -56,6 +108,8 @@ export function CompositionCard({ context, editing, size }: OverviewCardViewProp
           netMinor={summary.netSpendingMinor}
           visualSizePx={ringSize}
           maxLegendItems={legendCapacity}
+          layoutMode={layoutMode}
+          legendColumns={legendColumns}
         />
       ) : (
         <RankedBars

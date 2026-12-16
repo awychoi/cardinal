@@ -280,8 +280,11 @@ test.describe("settings sections (browser mock)", () => {
     await page
       .getByRole("button", { name: "Unlink Sandbox Card (mock) from Sandbox Bank" })
       .click();
+    await page.getByRole("checkbox", { name: "Also delete 3 transactions" }).click();
     await page.getByRole("button", { name: "Confirm unlink Sandbox Card (mock)" }).click();
-    await expect(page.getByText(/Sandbox Card \(mock\) unlinked/)).toBeVisible();
+    await expect(
+      page.getByText(/Sandbox Card \(mock\) unlinked\. Deleted 3 transactions\./),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Unlink Sandbox Card (mock) from Sandbox Bank" }),
     ).toHaveCount(0);

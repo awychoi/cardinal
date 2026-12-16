@@ -33,6 +33,7 @@ const connection: ConnectionView = {
       accountType: "credit_card",
       currency: "USD",
       archived: false,
+      transactionCount: 2,
     },
   ],
 };
@@ -84,16 +85,27 @@ describe("ConnectionsSyncPanel", () => {
           return Promise.resolve(structuredClone(plaidStatus));
         case "connection_disconnect":
           status = statusWith([]);
-          return Promise.resolve({ deleted: true });
+          return Promise.resolve({
+            deleted: true,
+            deletedTransactions: (payload as { deleteTransactions?: boolean }).deleteTransactions
+              ? 2
+              : 0,
+          });
         case "connection_account_unlink": {
-          const { accountId } = payload as { accountId: string };
+          const { accountId, deleteTransactions } = payload as {
+            accountId: string;
+            deleteTransactions?: boolean;
+          };
           status = statusWith(
             status.connections.map((item) => {
               const accounts = item.accounts.filter((account) => account.accountId !== accountId);
               return { ...item, accounts, accountCount: accounts.length };
             }),
           );
-          return Promise.resolve({ unlinked: true });
+          return Promise.resolve({
+            unlinked: true,
+            deletedTransactions: deleteTransactions ? 2 : 0,
+          });
         }
         default:
           return Promise.reject(new Error(`Unexpected command: ${name}`));
@@ -117,6 +129,7 @@ describe("ConnectionsSyncPanel", () => {
       expect(command).toHaveBeenCalledWith("connection_account_unlink", {
         connectionId: "conn-1",
         accountId: "account-1",
+        deleteTransactions: false,
       }),
     );
     expect(command).not.toHaveBeenCalledWith("connection_disconnect", expect.anything());
@@ -139,11 +152,54 @@ describe("ConnectionsSyncPanel", () => {
     await waitFor(() =>
       expect(command).toHaveBeenCalledWith("connection_disconnect", {
         connectionId: "conn-1",
+        deleteTransactions: false,
       }),
     );
     expect(await screen.findByText(/Sandbox Bank unlinked/)).toBeInTheDocument();
     expect(await screen.findByText(/No bank connected yet/)).toBeInTheDocument();
     expect(onSyncFinished).toHaveBeenCalledOnce();
+  });
+
+  it("deletes an account's transactions when asked during unlink", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByText("Sandbox Bank")).toBeInTheDocument();
+    await user.click(screen.getByText("1 account"));
+    await user.click(
+      screen.getByRole("button", { name: "Unlink Sapphire Reserve from Sandbox Bank" }),
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Also delete 2 transactions" }));
+    await user.click(screen.getByRole("button", { name: "Confirm unlink Sapphire Reserve" }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith("connection_account_unlink", {
+        connectionId: "conn-1",
+        accountId: "account-1",
+        deleteTransactions: true,
+      }),
+    );
+    expect(
+      await screen.findByText(/Sapphire Reserve unlinked\. Deleted 2 transactions\./),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes linked account transactions when asked during institution unlink", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByText("Sandbox Bank")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Unlink Sandbox Bank institution" }));
+    await user.click(screen.getByRole("checkbox", { name: "Also delete 2 transactions" }));
+    await user.click(screen.getByRole("button", { name: "Confirm unlink Sandbox Bank" }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith("connection_disconnect", {
+        connectionId: "conn-1",
+        deleteTransactions: true,
+      }),
+    );
+    expect(
+      await screen.findByText(/Sandbox Bank unlinked\. Deleted 2 transactions\./),
+    ).toBeInTheDocument();
   });
 
   it("shows linked accounts without unlink controls in read-only mode", async () => {

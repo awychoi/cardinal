@@ -1134,7 +1134,7 @@ fn a_schema_three_backup_is_migrated_before_scope_reset() {
             ))
         })
         .unwrap();
-    assert_eq!(schema, 6);
+    assert_eq!(schema, 7);
     assert_eq!(has_restored, 1);
     // The connection reset ran after migration, so the table/columns exist.
     assert_eq!(count(&state, "SELECT count(*) FROM connections"), 0);
@@ -1234,7 +1234,7 @@ fn a_newer_schema_metadata_is_rejected_before_install() {
     add_marker(&state, "before");
     state
         .with_db(|conn, _h, _s| {
-            conn.execute("UPDATE vault_metadata SET schema_version = 7", [])?;
+            conn.execute("UPDATE vault_metadata SET schema_version = 8", [])?;
             Ok(())
         })
         .unwrap();

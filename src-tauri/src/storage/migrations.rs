@@ -47,6 +47,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "category_aliases",
         sql: include_str!("../../migrations/0006_category_aliases.sql"),
     },
+    Migration {
+        version: 7,
+        name: "account_unlink_event",
+        sql: include_str!("../../migrations/0007_account_unlink_event.sql"),
+    },
 ];
 
 pub fn supported_schema_version() -> u32 {
@@ -203,7 +208,7 @@ mod tests {
 
     #[test]
     fn supported_version_matches_latest_migration() {
-        assert_eq!(supported_schema_version(), 6);
+        assert_eq!(supported_schema_version(), 7);
         assert_eq!(MIGRATIONS[0].version, 1);
         assert_eq!(MIGRATIONS[1].version, 2);
         assert_eq!(MIGRATIONS[2].version, 3);
@@ -212,6 +217,8 @@ mod tests {
         assert!(!checksum(MIGRATIONS[4].sql).is_empty());
         assert_eq!(MIGRATIONS[5].version, 6);
         assert!(!checksum(MIGRATIONS[5].sql).is_empty());
+        assert_eq!(MIGRATIONS[6].version, 7);
+        assert!(!checksum(MIGRATIONS[6].sql).is_empty());
     }
 
     #[test]
@@ -264,6 +271,38 @@ mod tests {
                 credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
              VALUES ('22222222-2222-4222-8222-222222222222', 'Fixture Bank', 'Checking', '2222', \
                 'checking', 'USD', NULL, 1, 0, 'manual', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn account_unlink_migration_preserves_events_and_widens_the_check() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        for migration in &MIGRATIONS[..6] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO security_events (id, event_type, outcome, created_at, metadata_json) \
+             VALUES ('11111111-1111-4111-8111-111111111111', 'lock', 'info', \
+                '2026-01-01T00:00:00Z', NULL)",
+            [],
+        )
+        .unwrap();
+
+        set_foreign_keys(&conn, false).unwrap();
+        conn.execute_batch(MIGRATIONS[6].sql).unwrap();
+        set_foreign_keys(&conn, true).unwrap();
+
+        let preserved: i64 = conn
+            .query_row("SELECT count(*) FROM security_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(preserved, 1);
+        conn.execute(
+            "INSERT INTO security_events (id, event_type, outcome, created_at, metadata_json) \
+             VALUES ('22222222-2222-4222-8222-222222222222', 'account_unlinked', 'info', \
+                '2026-01-01T00:00:00Z', NULL)",
             [],
         )
         .unwrap();

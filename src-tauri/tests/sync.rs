@@ -532,7 +532,8 @@ fn unlinking_one_account_stops_sync_for_that_account_only() {
         })
         .unwrap();
 
-    sync::unlink_account(&state, &connection, &savings_id).unwrap();
+    sync::unlink_account(&state, &connection, &savings_id, false).unwrap();
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 3);
     assert_eq!(
         count(
             &state,
@@ -554,7 +555,7 @@ fn unlinking_one_account_stops_sync_for_that_account_only() {
         .find(|account| account.account_id == savings_id)
         .expect("unlinked account stays visible");
     assert_eq!(unlinked.connection_status.as_deref(), Some("unlinked"));
-    assert!(sync::unlink_account(&state, &connection, "missing-account").is_err());
+    assert!(sync::unlink_account(&state, &connection, "missing-account", false).is_err());
 
     // A later sync must recognize the unlinked source instead of creating a
     // duplicate account, and must not write balances for it.
@@ -660,7 +661,7 @@ fn unlinked_account_history_is_not_changed_by_later_provider_events() {
             .map_err(|_| cardinal_lib::error::AppError::Database)
         })
         .unwrap();
-    sync::unlink_account(&state, &connection, &savings_id).unwrap();
+    sync::unlink_account(&state, &connection, &savings_id, false).unwrap();
 
     let result =
         sync_connection_by_id_with_client(&state, &connection, &UnlinkedAccountActivity, "manual")
@@ -683,7 +684,9 @@ fn disconnecting_institution_unlinks_every_account_and_stops_sync() {
     let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
     sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
 
-    sync::disconnect(&state, &connection).unwrap();
+    let deleted = sync::disconnect(&state, &connection, false).unwrap();
+    assert_eq!(deleted, 0);
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 3);
     assert_eq!(
         count(
             &state,
@@ -708,4 +711,70 @@ fn disconnecting_institution_unlinks_every_account_and_stops_sync() {
 
     let summary = sync::sync_now(&state, "manual").unwrap();
     assert_eq!(summary.skip_reason.as_deref(), Some("no_connections"));
+}
+
+#[test]
+fn unlinking_account_can_delete_its_transactions() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+    let savings_id: String = state
+        .with_db(|conn, _h, _s| {
+            conn.query_row(
+                "SELECT account_id FROM account_sources WHERE provider_account_id = 'mock-savings-1'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)
+        })
+        .unwrap();
+
+    let deleted = sync::unlink_account(&state, &connection, &savings_id, true).unwrap();
+    assert_eq!(deleted, 1);
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 2);
+    let remaining: i64 = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM transactions WHERE account_id = ?1",
+                [&savings_id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(remaining, 0);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM accounts WHERE source_kind = 'provider'"
+        ),
+        2,
+        "the account and its unlinked source stay"
+    );
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM security_events WHERE event_type = 'account_unlinked'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn disconnecting_institution_can_delete_linked_account_transactions() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+
+    let deleted = sync::disconnect(&state, &connection, true).unwrap();
+    assert_eq!(deleted, 3);
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 0);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM accounts WHERE source_kind = 'provider'"
+        ),
+        2,
+        "accounts and balance history stay"
+    );
+    assert_eq!(count(&state, "SELECT count(*) FROM balance_snapshots"), 2);
 }

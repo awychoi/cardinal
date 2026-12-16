@@ -914,6 +914,7 @@ export const zConnectionAccountView = z
     accountType: z.string(),
     currency: z.string(),
     archived: z.boolean(),
+    transactionCount: z.number().int(),
   })
   .strict();
 export const zConnectionView = z
@@ -1154,12 +1155,12 @@ export interface CommandDefs {
   sync_now: { request: Record<string, never>; response: SyncSummary };
   sync_runs_list: { request: { limit?: number }; response: { runs: SyncRunView[] } };
   connection_disconnect: {
-    request: { connectionId: string };
-    response: { deleted: boolean };
+    request: { connectionId: string; deleteTransactions?: boolean };
+    response: { deleted: boolean; deletedTransactions: number };
   };
   connection_account_unlink: {
-    request: { connectionId: string; accountId: string };
-    response: { unlinked: boolean };
+    request: { connectionId: string; accountId: string; deleteTransactions?: boolean };
+    response: { unlinked: boolean; deletedTransactions: number };
   };
   plaid_status: { request: Record<string, never>; response: { plaid: PlaidStatus } };
   plaid_setup: { request: { environment: PlaidEnvironment }; response: { plaid: PlaidStatus } };
@@ -1269,11 +1270,17 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
   sync_status: zEmpty,
   sync_now: zEmpty,
   sync_runs_list: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
-  connection_disconnect: z.object({ connectionId: z.string().min(1).max(64) }).strict(),
+  connection_disconnect: z
+    .object({
+      connectionId: z.string().min(1).max(64),
+      deleteTransactions: z.boolean().optional(),
+    })
+    .strict(),
   connection_account_unlink: z
     .object({
       connectionId: z.string().min(1).max(64),
       accountId: z.string().min(1).max(64),
+      deleteTransactions: z.boolean().optional(),
     })
     .strict(),
   plaid_status: zEmpty,
@@ -1343,8 +1350,12 @@ export const responseSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["re
   sync_status: zSyncStatus,
   sync_now: zSyncSummary,
   sync_runs_list: z.object({ runs: z.array(zSyncRunView) }).strict(),
-  connection_disconnect: z.object({ deleted: z.boolean() }).strict(),
-  connection_account_unlink: z.object({ unlinked: z.boolean() }).strict(),
+  connection_disconnect: z
+    .object({ deleted: z.boolean(), deletedTransactions: z.number().int() })
+    .strict(),
+  connection_account_unlink: z
+    .object({ unlinked: z.boolean(), deletedTransactions: z.number().int() })
+    .strict(),
   plaid_status: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_setup: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_test: z.object({ plaid: zPlaidStatus }).strict(),

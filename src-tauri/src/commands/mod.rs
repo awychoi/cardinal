@@ -164,9 +164,19 @@ struct ConnectionIdPayload {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionDisconnectPayload {
+    connection_id: String,
+    #[serde(default)]
+    delete_transactions: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConnectionAccountPayload {
     connection_id: String,
     account_id: String,
+    #[serde(default)]
+    delete_transactions: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,8 +248,16 @@ struct DeletedView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ConnectionDeletedView {
+    deleted: bool,
+    deleted_transactions: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct UnlinkedView {
     unlinked: bool,
+    deleted_transactions: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -958,15 +976,27 @@ pub fn execute<R: tauri::Runtime>(
         }
         "connection_disconnect" => {
             state.require_real("disconnect a provider in demo mode")?;
-            let payload: ConnectionIdPayload = request.decode_payload()?;
-            sync::disconnect(state, &payload.connection_id)?;
-            GatewayResponse::ok(DeletedView { deleted: true })
+            let payload: ConnectionDisconnectPayload = request.decode_payload()?;
+            let deleted_transactions =
+                sync::disconnect(state, &payload.connection_id, payload.delete_transactions)?;
+            GatewayResponse::ok(ConnectionDeletedView {
+                deleted: true,
+                deleted_transactions,
+            })
         }
         "connection_account_unlink" => {
             state.require_real("unlink a provider account in demo mode")?;
             let payload: ConnectionAccountPayload = request.decode_payload()?;
-            sync::unlink_account(state, &payload.connection_id, &payload.account_id)?;
-            GatewayResponse::ok(UnlinkedView { unlinked: true })
+            let deleted_transactions = sync::unlink_account(
+                state,
+                &payload.connection_id,
+                &payload.account_id,
+                payload.delete_transactions,
+            )?;
+            GatewayResponse::ok(UnlinkedView {
+                unlinked: true,
+                deleted_transactions,
+            })
         }
         "security_events_list" => {
             let payload: EventsPayload = request.decode_payload()?;

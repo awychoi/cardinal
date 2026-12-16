@@ -40,6 +40,17 @@ function connectionStatusView(connection: ConnectionView): {
   };
 }
 
+function deletionSummary(deletedTransactions: number, deleteRequested: boolean): string {
+  if (deletedTransactions > 0) {
+    return `Deleted ${deletedTransactions} transaction${deletedTransactions === 1 ? "" : "s"}.`;
+  }
+  return deleteRequested ? "There were no transactions to delete." : "Transaction history remains.";
+}
+
+function deleteTransactionsLabel(count: number): string {
+  return `Also delete ${count} transaction${count === 1 ? "" : "s"}`;
+}
+
 export function ConnectionsSyncPanel({
   onSyncFinished,
   readOnly,
@@ -56,10 +67,14 @@ export function ConnectionsSyncPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [confirmingConnection, setConfirmingConnection] = useState<string | null>(null);
+  const [confirmingConnection, setConfirmingConnection] = useState<{
+    connectionId: string;
+    deleteTransactions: boolean;
+  } | null>(null);
   const [confirmingAccount, setConfirmingAccount] = useState<{
     connectionId: string;
     accountId: string;
+    deleteTransactions: boolean;
   } | null>(null);
 
   async function load() {
@@ -230,16 +245,22 @@ export function ConnectionsSyncPanel({
     }
   }
 
-  async function unlinkInstitution(connection: ConnectionView) {
+  async function unlinkInstitution(connection: ConnectionView, deleteTransactions: boolean) {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      await command("connection_disconnect", { connectionId: connection.id });
+      const result = await command("connection_disconnect", {
+        connectionId: connection.id,
+        deleteTransactions,
+      });
       setConfirmingConnection(null);
       setConfirmingAccount(null);
       setMessage(
-        `${connection.institutionName ?? "Connection"} unlinked. Imported accounts and history remain.`,
+        `${connection.institutionName ?? "Connection"} unlinked. ${deletionSummary(
+          result.deletedTransactions,
+          deleteTransactions,
+        )} The accounts and balance history remain.`,
       );
       await load();
       onSyncFinished();
@@ -253,18 +274,25 @@ export function ConnectionsSyncPanel({
   async function unlinkAccount(
     connection: ConnectionView,
     account: ConnectionView["accounts"][number],
+    deleteTransactions: boolean,
   ) {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      await command("connection_account_unlink", {
+      const result = await command("connection_account_unlink", {
         connectionId: connection.id,
         accountId: account.accountId,
+        deleteTransactions,
       });
       setConfirmingConnection(null);
       setConfirmingAccount(null);
-      setMessage(`${account.displayName} unlinked. Its history stays in the ledger.`);
+      setMessage(
+        `${account.displayName} unlinked. ${deletionSummary(
+          result.deletedTransactions,
+          deleteTransactions,
+        )} The account and balance history remain.`,
+      );
       await load();
       onSyncFinished();
     } catch (caught) {
@@ -479,9 +507,9 @@ export function ConnectionsSyncPanel({
         <>
           <p className="fine-print">
             Unlinking an institution stops its sync and requests removal of its Plaid Item.
-            Unlinking one account stops sync for that account only. Imported accounts and
-            transaction history stay in the ledger either way; archive an unlinked account under All
-            accounts to hide it.
+            Unlinking one account stops sync for that account only. You can also delete the affected
+            transactions; account records and balance history stay either way. Archive an unlinked
+            account under All accounts to hide it.
           </p>
           <table className="accounts-table">
             <caption className="sr-only">Provider connections</caption>
@@ -500,6 +528,14 @@ export function ConnectionsSyncPanel({
               {connections.map((connection) => {
                 const statusView = connectionStatusView(connection);
                 const institution = connection.institutionName ?? "Provider";
+                const connectionConfirmation =
+                  confirmingConnection?.connectionId === connection.id
+                    ? confirmingConnection
+                    : null;
+                const linkedTransactionCount = connection.accounts.reduce(
+                  (sum, account) => sum + account.transactionCount,
+                  0,
+                );
                 return (
                   <tr key={connection.id}>
                     <td>{connection.institutionName ?? "Provider"}</td>
@@ -527,7 +563,9 @@ export function ConnectionsSyncPanel({
                             {connection.accounts.map((account) => {
                               const confirming =
                                 confirmingAccount?.connectionId === connection.id &&
-                                confirmingAccount.accountId === account.accountId;
+                                confirmingAccount.accountId === account.accountId
+                                  ? confirmingAccount
+                                  : null;
                               return (
                                 <li key={account.accountId} className="connection-account">
                                   <span>
@@ -540,26 +578,50 @@ export function ConnectionsSyncPanel({
                                     </span>
                                   </span>
                                   {readOnly ? null : confirming ? (
-                                    <span className="archive-confirm">
-                                      Unlink?{" "}
-                                      <Button
-                                        variant="danger"
-                                        className="btn-small"
-                                        onClick={() => void unlinkAccount(connection, account)}
-                                        disabled={busy}
-                                        aria-label={`Confirm unlink ${account.displayName}`}
-                                      >
-                                        Unlink
-                                      </Button>{" "}
-                                      <Button
-                                        variant="ghost"
-                                        className="btn-small"
-                                        onClick={() => setConfirmingAccount(null)}
-                                        disabled={busy}
-                                      >
-                                        Cancel
-                                      </Button>
-                                    </span>
+                                    <div className="unlink-confirm">
+                                      <span>Unlink?</span>
+                                      {account.transactionCount > 0 ? (
+                                        <label className="checkbox-row">
+                                          <input
+                                            type="checkbox"
+                                            checked={confirming.deleteTransactions}
+                                            onChange={(event) =>
+                                              setConfirmingAccount({
+                                                ...confirming,
+                                                deleteTransactions: event.target.checked,
+                                              })
+                                            }
+                                            disabled={busy}
+                                          />
+                                          {deleteTransactionsLabel(account.transactionCount)}
+                                        </label>
+                                      ) : null}
+                                      <span className="button-row">
+                                        <Button
+                                          variant="danger"
+                                          className="btn-small"
+                                          onClick={() =>
+                                            void unlinkAccount(
+                                              connection,
+                                              account,
+                                              confirming.deleteTransactions,
+                                            )
+                                          }
+                                          disabled={busy}
+                                          aria-label={`Confirm unlink ${account.displayName}`}
+                                        >
+                                          Unlink
+                                        </Button>{" "}
+                                        <Button
+                                          variant="ghost"
+                                          className="btn-small"
+                                          onClick={() => setConfirmingAccount(null)}
+                                          disabled={busy}
+                                        >
+                                          Cancel
+                                        </Button>
+                                      </span>
+                                    </div>
                                   ) : (
                                     <Button
                                       variant="ghost"
@@ -568,6 +630,7 @@ export function ConnectionsSyncPanel({
                                         setConfirmingAccount({
                                           connectionId: connection.id,
                                           accountId: account.accountId,
+                                          deleteTransactions: false,
                                         })
                                       }
                                       disabled={busy || linkActive}
@@ -586,7 +649,7 @@ export function ConnectionsSyncPanel({
                       )}
                     </td>
                     <td>
-                      <span className="button-row account-actions">
+                      <div className="button-row account-actions">
                         {connection.provider === "plaid" ? (
                           connection.hasToken ? (
                             <Button
@@ -623,41 +686,69 @@ export function ConnectionsSyncPanel({
                           <span className="fine-print">—</span>
                         )}
                         {!readOnly ? (
-                          confirmingConnection === connection.id ? (
-                            <span className="archive-confirm">
-                              Unlink institution?{" "}
-                              <Button
-                                variant="danger"
-                                className="btn-small"
-                                onClick={() => void unlinkInstitution(connection)}
-                                disabled={busy}
-                                aria-label={`Confirm unlink ${institution}`}
-                              >
-                                Unlink
-                              </Button>{" "}
-                              <Button
-                                variant="ghost"
-                                className="btn-small"
-                                onClick={() => setConfirmingConnection(null)}
-                                disabled={busy}
-                              >
-                                Cancel
-                              </Button>
-                            </span>
+                          connectionConfirmation ? (
+                            <div className="unlink-confirm">
+                              <span>Unlink institution?</span>
+                              {linkedTransactionCount > 0 ? (
+                                <label className="checkbox-row">
+                                  <input
+                                    type="checkbox"
+                                    checked={connectionConfirmation.deleteTransactions}
+                                    onChange={(event) =>
+                                      setConfirmingConnection({
+                                        ...connectionConfirmation,
+                                        deleteTransactions: event.target.checked,
+                                      })
+                                    }
+                                    disabled={busy}
+                                  />
+                                  {deleteTransactionsLabel(linkedTransactionCount)}
+                                </label>
+                              ) : null}
+                              <span className="button-row">
+                                <Button
+                                  variant="danger"
+                                  className="btn-small"
+                                  onClick={() =>
+                                    void unlinkInstitution(
+                                      connection,
+                                      connectionConfirmation.deleteTransactions,
+                                    )
+                                  }
+                                  disabled={busy}
+                                  aria-label={`Confirm unlink ${institution}`}
+                                >
+                                  Unlink
+                                </Button>{" "}
+                                <Button
+                                  variant="ghost"
+                                  className="btn-small"
+                                  onClick={() => setConfirmingConnection(null)}
+                                  disabled={busy}
+                                >
+                                  Cancel
+                                </Button>
+                              </span>
+                            </div>
                           ) : (
                             <Button
                               variant="ghost"
                               className="btn-small"
-                              onClick={() => setConfirmingConnection(connection.id)}
+                              onClick={() =>
+                                setConfirmingConnection({
+                                  connectionId: connection.id,
+                                  deleteTransactions: false,
+                                })
+                              }
                               disabled={busy || linkActive}
-                              title="Stop syncing this institution and request removal of its Plaid Item. Imported accounts and transactions stay."
+                              title="Stop syncing this institution and request removal of its Plaid Item. Account and balance history stay."
                               aria-label={`Unlink ${institution} institution`}
                             >
                               Unlink…
                             </Button>
                           )
                         ) : null}
-                      </span>
+                      </div>
                     </td>
                   </tr>
                 );

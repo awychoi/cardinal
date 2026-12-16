@@ -1157,6 +1157,13 @@ select {
   gap: 6px;
   color: var(--muted);
 }
+.unlink-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
 .connection-accounts summary {
   cursor: pointer;
   color: var(--accent);

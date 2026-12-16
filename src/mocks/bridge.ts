@@ -664,6 +664,7 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
                 accountType: "credit_card",
                 currency: "USD",
                 archived: false,
+                transactionCount: 3,
               },
             ],
           };
@@ -756,19 +757,31 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       requireUnlocked();
       data = { runs: structuredClone(mockSyncRuns) };
       break;
-    case "connection_disconnect":
+    case "connection_disconnect": {
       requireUnlocked();
+      const disconnectDeleteTransactions = Boolean(
+        (payload as { deleteTransactions?: boolean }).deleteTransactions,
+      );
+      const disconnectDeletedTransactions =
+        disconnectDeleteTransactions && mockPlaidConnection
+          ? mockPlaidConnection.accounts.reduce((sum, account) => sum + account.transactionCount, 0)
+          : 0;
       if (
         mockPlaidConnection &&
         mockPlaidConnection.id === (payload as { connectionId: string }).connectionId
       ) {
         mockPlaidConnection = null;
       }
-      data = { deleted: true };
+      data = { deleted: true, deletedTransactions: disconnectDeletedTransactions };
       break;
+    }
     case "connection_account_unlink": {
       requireUnlocked();
-      const { connectionId, accountId } = payload as { connectionId: string; accountId: string };
+      const { connectionId, accountId, deleteTransactions } = payload as {
+        connectionId: string;
+        accountId: string;
+        deleteTransactions?: boolean;
+      };
       if (!mockPlaidConnection || mockPlaidConnection.id !== connectionId) {
         throw new BridgeError("not_found", "Connection not found.");
       }
@@ -778,12 +791,16 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       if (remaining.length === mockPlaidConnection.accounts.length) {
         throw new BridgeError("not_found", "Linked account not found.");
       }
+      const deletedTransactions = deleteTransactions
+        ? (mockPlaidConnection.accounts.find((account) => account.accountId === accountId)
+            ?.transactionCount ?? 0)
+        : 0;
       mockPlaidConnection = {
         ...mockPlaidConnection,
         accounts: remaining,
         accountCount: remaining.length,
       };
-      data = { unlinked: true };
+      data = { unlinked: true, deletedTransactions };
       break;
     }
     case "security_events_list": {

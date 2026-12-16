@@ -83,6 +83,7 @@ pub struct ConnectionAccountView {
     pub account_type: String,
     pub currency: String,
     pub archived: bool,
+    pub transaction_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1213,7 +1214,8 @@ fn connection_accounts(
     connection_id: &str,
 ) -> AppResult<Vec<ConnectionAccountView>> {
     let mut stmt = conn.prepare(
-        "SELECT a.id, a.display_name, a.issuer, a.last_four, a.account_type, a.currency, a.archived \
+        "SELECT a.id, a.display_name, a.issuer, a.last_four, a.account_type, a.currency, a.archived, \
+            (SELECT count(*) FROM transactions t WHERE t.account_id = a.id) \
          FROM account_sources s JOIN accounts a ON a.id = s.account_id \
          WHERE s.connection_id = ?1 AND s.unlinked_at IS NULL \
          ORDER BY a.display_name COLLATE NOCASE, a.id",
@@ -1227,6 +1229,7 @@ fn connection_accounts(
             account_type: row.get(4)?,
             currency: row.get(5)?,
             archived: row.get::<_, i64>(6)? != 0,
+            transaction_count: row.get(7)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
@@ -1336,7 +1339,11 @@ pub fn connection_by_id(state: &AppState, id: &str) -> AppResult<ConnectionRow> 
     })
 }
 
-pub fn disconnect(state: &AppState, connection_id: &str) -> AppResult<()> {
+pub fn disconnect(
+    state: &AppState,
+    connection_id: &str,
+    delete_transactions: bool,
+) -> AppResult<i64> {
     let connection = connection_by_id(state, connection_id)?;
     if connection.provider == "plaid" {
         if let Ok(client) = provider_for(state, &connection) {
@@ -1350,36 +1357,57 @@ pub fn disconnect(state: &AppState, connection_id: &str) -> AppResult<()> {
             ));
     }
     state.with_db(|conn, _h, _s| {
+        let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        conn.execute(
+        tx.execute(
             "UPDATE connections SET status = 'disconnected', cursor = NULL, updated_at = ?2 WHERE id = ?1",
             rusqlite::params![connection_id, now],
         )?;
-        conn.execute(
+        let deleted = if delete_transactions {
+            tx.execute(
+                "DELETE FROM transactions WHERE account_id IN (\
+                    SELECT account_id FROM account_sources \
+                    WHERE connection_id = ?1 AND unlinked_at IS NULL)",
+                [connection_id],
+            )?
+        } else {
+            0
+        };
+        tx.execute(
             "UPDATE account_sources SET unlinked_at = ?2 \
              WHERE connection_id = ?1 AND unlinked_at IS NULL",
             rusqlite::params![connection_id, now],
         )?;
         let _ = record_event(
-            conn,
+            &tx,
             "credential_removed",
             "success",
-            Some(serde_json::json!({ "provider": connection.provider })),
+            Some(serde_json::json!({
+                "provider": connection.provider,
+                "deleted_transactions": deleted as i64,
+            })),
         );
-        Ok(())
+        tx.commit()?;
+        Ok(deleted as i64)
     })
 }
 
 /// Stops syncing one provider account while keeping the account and its
 /// history. The mapping stays in place so a later sync recognizes the
 /// provider account and does not create a duplicate.
-pub fn unlink_account(state: &AppState, connection_id: &str, account_id: &str) -> AppResult<()> {
+pub fn unlink_account(
+    state: &AppState,
+    connection_id: &str,
+    account_id: &str,
+    delete_transactions: bool,
+) -> AppResult<i64> {
     let connection = connection_by_id(state, connection_id)?;
     if connection.status == "disconnected" {
         return Err(AppError::Blocked("this connection is disconnected"));
     }
     state.with_db(|conn, _h, _s| {
-        let changed = conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        let changed = tx.execute(
             "UPDATE account_sources SET unlinked_at = ?3 \
              WHERE connection_id = ?1 AND account_id = ?2 AND unlinked_at IS NULL",
             rusqlite::params![connection_id, account_id, now_rfc3339()],
@@ -1387,13 +1415,25 @@ pub fn unlink_account(state: &AppState, connection_id: &str, account_id: &str) -
         if changed == 0 {
             return Err(AppError::NotFound);
         }
+        let deleted = if delete_transactions {
+            tx.execute(
+                "DELETE FROM transactions WHERE account_id = ?1",
+                [account_id],
+            )?
+        } else {
+            0
+        };
         let _ = record_event(
-            conn,
+            &tx,
             "account_unlinked",
             "info",
-            Some(serde_json::json!({ "provider": connection.provider })),
+            Some(serde_json::json!({
+                "provider": connection.provider,
+                "deleted_transactions": deleted as i64,
+            })),
         );
-        Ok(())
+        tx.commit()?;
+        Ok(deleted as i64)
     })
 }
 

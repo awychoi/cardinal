@@ -110,8 +110,13 @@ against the connection's environment, marks the connection disconnected, and mar
 accounts unlinked. A remote failure does not leave a local token behind. For a real Item, confirm in
 the Plaid Dashboard that the Item is gone; only `/item/remove` stops subscription billing.
 
-Open the account list in an institution row to unlink one account. Sync then skips that account
-while keeping its imported transactions, balances, and history; the dashboard shows it as
-**Unlinked**. The mapping is kept so later syncs do not create a duplicate account. Re-linking the
-institution creates new accounts and does not silently reattach an unlinked one. Archive an unlinked
-account under **Settings → All accounts** to hide it.
+Open the account list in an institution row to unlink one account. The confirmation also asks
+whether to delete the affected transactions: an account unlink deletes that account's transactions,
+and an institution unlink deletes transactions for its currently linked accounts. Deleting removes
+the transaction rows permanently; account records, balance snapshots, and any previously unlinked
+account history stay.
+
+With or without deletion, sync skips the unlinked account; the dashboard shows it as **Unlinked**.
+The mapping is kept so later syncs do not create a duplicate account. Re-linking the institution
+creates new accounts and does not silently reattach an unlinked one. Archive an unlinked account
+under **Settings → All accounts** to hide it.

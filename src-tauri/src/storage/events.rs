@@ -19,6 +19,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "rekey",
     "credential_added",
     "credential_removed",
+    "account_unlinked",
     "integrity_failure",
     "single_instance_rejected",
     "migration_applied",

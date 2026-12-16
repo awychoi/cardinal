@@ -90,6 +90,8 @@ export function connectionLabel(status: string | null, sourceKind: string): stri
       return "Sync error";
     case "disconnected":
       return "Disconnected";
+    case "unlinked":
+      return "Unlinked";
     default:
       return "Connection unknown";
   }

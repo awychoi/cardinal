@@ -185,19 +185,29 @@ fn load_accounts(conn: &Connection, include_archived: bool) -> AppResult<Vec<Acc
 }
 
 fn connection_status(conn: &Connection, account_id: &str) -> AppResult<Option<String>> {
-    conn.query_row(
-        "SELECT c.status FROM account_sources s \
+    let active = conn
+        .query_row(
+            "SELECT c.status FROM account_sources s \
          JOIN connections c ON c.id = s.connection_id \
          WHERE s.account_id = ?1 AND s.unlinked_at IS NULL \
          ORDER BY s.linked_at DESC LIMIT 1",
+            [account_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(AppError::from(other)),
+        })?;
+    if active.is_some() {
+        return Ok(active);
+    }
+    let unlinked = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM account_sources WHERE account_id = ?1 AND unlinked_at IS NOT NULL)",
         [account_id],
-        |row| row.get::<_, String>(0),
-    )
-    .map(Some)
-    .or_else(|error| match error {
-        rusqlite::Error::QueryReturnedNoRows => Ok(None),
-        other => Err(AppError::from(other)),
-    })
+        |row| row.get::<_, i64>(0),
+    )? != 0;
+    Ok(unlinked.then(|| "unlinked".to_string()))
 }
 
 struct BalanceRow {

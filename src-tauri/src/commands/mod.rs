@@ -164,6 +164,13 @@ struct ConnectionIdPayload {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionAccountPayload {
+    connection_id: String,
+    account_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PlaidEnvironmentPayload {
     environment: PlaidEnvironment,
 }
@@ -227,6 +234,12 @@ struct PaymentView {
 #[serde(rename_all = "camelCase")]
 struct DeletedView {
     deleted: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UnlinkedView {
+    unlinked: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -948,6 +961,12 @@ pub fn execute<R: tauri::Runtime>(
             let payload: ConnectionIdPayload = request.decode_payload()?;
             sync::disconnect(state, &payload.connection_id)?;
             GatewayResponse::ok(DeletedView { deleted: true })
+        }
+        "connection_account_unlink" => {
+            state.require_real("unlink a provider account in demo mode")?;
+            let payload: ConnectionAccountPayload = request.decode_payload()?;
+            sync::unlink_account(state, &payload.connection_id, &payload.account_id)?;
+            GatewayResponse::ok(UnlinkedView { unlinked: true })
         }
         "security_events_list" => {
             let payload: EventsPayload = request.decode_payload()?;

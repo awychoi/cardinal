@@ -264,4 +264,31 @@ test.describe("settings sections (browser mock)", () => {
     await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reset demo data" })).toBeFocused();
   });
+
+  test("unlinks one linked account and then its institution from Bank connections", async ({
+    page,
+  }) => {
+    await openUnlocked(page);
+    await openAccountsTab(page, "Bank connections");
+    await page.getByRole("button", { name: "Add Sandbox credentials…" }).click();
+    await page.getByRole("button", { name: "Link a Sandbox institution…" }).click();
+
+    await expect(page.getByRole("cell", { name: "Sandbox Bank", exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByText("1 account", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Unlink Sandbox Card (mock) from Sandbox Bank" })
+      .click();
+    await page.getByRole("button", { name: "Confirm unlink Sandbox Card (mock)" }).click();
+    await expect(page.getByText(/Sandbox Card \(mock\) unlinked/)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Unlink Sandbox Card (mock) from Sandbox Bank" }),
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Unlink Sandbox Bank institution" }).click();
+    await page.getByRole("button", { name: "Confirm unlink Sandbox Bank" }).click();
+    await expect(page.getByText("Sandbox Bank unlinked.")).toBeVisible();
+    await expect(page.getByText("No bank connected yet.")).toBeVisible();
+  });
 });

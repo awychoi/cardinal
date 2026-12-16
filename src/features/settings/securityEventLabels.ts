@@ -17,6 +17,7 @@ const EVENT_LABELS: Record<string, string> = {
   rekey: "Passphrase changed",
   credential_added: "Bank credentials added",
   credential_removed: "Bank credentials removed",
+  account_unlinked: "Bank account unlinked",
   integrity_failure: "Integrity check failed",
   single_instance_rejected: "Second launch blocked",
   migration_applied: "Ledger upgraded",

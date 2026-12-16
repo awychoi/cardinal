@@ -8,6 +8,7 @@ use cardinal_lib::providers::{
 };
 use cardinal_lib::security::crypto::SecretString;
 use cardinal_lib::security::keychain::MemoryStore;
+use cardinal_lib::services::dashboard;
 use cardinal_lib::services::sync::{self, sync_connection_by_id_with_client};
 use cardinal_lib::services::vault;
 use cardinal_lib::state::AppState;
@@ -507,4 +508,204 @@ fn provider_depository_accounts_sync_without_credit_metadata() {
     assert_eq!(limit, None);
     // Both rows exist so the ledger can exclude the transfer from spending.
     assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 2);
+}
+
+#[test]
+fn unlinking_one_account_stops_sync_for_that_account_only() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+
+    let (savings_id, checking_id): (String, String) = state
+        .with_db(|conn, _h, _s| {
+            let savings = conn.query_row(
+                "SELECT account_id FROM account_sources WHERE provider_account_id = 'mock-savings-1'",
+                [],
+                |row| row.get(0),
+            )?;
+            let checking = conn.query_row(
+                "SELECT account_id FROM account_sources WHERE provider_account_id = 'mock-checking-1'",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok((savings, checking))
+        })
+        .unwrap();
+
+    sync::unlink_account(&state, &connection, &savings_id).unwrap();
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM account_sources WHERE unlinked_at IS NOT NULL"
+        ),
+        1
+    );
+    let connections = sync::list_connections(&state).unwrap();
+    assert_eq!(connections.len(), 1);
+    assert_eq!(connections[0].account_count, 1);
+    assert_eq!(connections[0].accounts.len(), 1);
+    assert_eq!(connections[0].accounts[0].account_id, checking_id);
+
+    let dashboard = dashboard::get(&state, Some("2026-10".into())).unwrap();
+    let unlinked = dashboard
+        .overview
+        .accounts
+        .iter()
+        .find(|account| account.account_id == savings_id)
+        .expect("unlinked account stays visible");
+    assert_eq!(unlinked.connection_status.as_deref(), Some("unlinked"));
+    assert!(sync::unlink_account(&state, &connection, "missing-account").is_err());
+
+    // A later sync must recognize the unlinked source instead of creating a
+    // duplicate account, and must not write balances for it.
+    let updated = MockProviderWithBalance { inner: provider };
+    let result =
+        sync_connection_by_id_with_client(&state, &connection, &updated, "manual").unwrap();
+    assert_eq!(result.balances_written, 1);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM accounts WHERE source_kind = 'provider'"
+        ),
+        2
+    );
+    assert_eq!(count(&state, "SELECT count(*) FROM account_sources"), 2);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM account_sources WHERE unlinked_at IS NOT NULL"
+        ),
+        1
+    );
+}
+
+struct UnlinkedAccountActivity;
+
+impl ProviderClient for UnlinkedAccountActivity {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            transactions: Capability::Supported,
+            balances: Capability::Supported,
+            liabilities: Capability::Unsupported,
+        }
+    }
+    fn accounts(&self) -> ProviderResult<Vec<ProviderAccount>> {
+        Ok(vec![
+            ProviderAccount {
+                provider_account_id: "mock-checking-1".into(),
+                name: "Demo Everyday".into(),
+                mask: "4101".into(),
+                currency: "USD".into(),
+                account_type: "credit_card".into(),
+            },
+            ProviderAccount {
+                provider_account_id: "mock-savings-1".into(),
+                name: "Demo Travel".into(),
+                mask: "5501".into(),
+                currency: "USD".into(),
+                account_type: "credit_card".into(),
+            },
+        ])
+    }
+    fn transactions_page(&self, _cursor: Option<&str>) -> ProviderResult<TransactionsPage> {
+        Ok(TransactionsPage {
+            changes: vec![ProviderTransaction {
+                provider_transaction_id: "mock-tx-2".into(),
+                provider_account_id: "mock-savings-1".into(),
+                amount_minor: 7_500,
+                currency: "USD".into(),
+                description: "Synthetic Hotel".into(),
+                authorized_date: Some("2026-10-23".into()),
+                posted_date: None,
+                pending: true,
+                removed: true,
+                pending_transaction_id: None,
+                tx_type: "purchase".into(),
+                category: Some("Travel".into()),
+            }],
+            next_cursor: Some("done".into()),
+            has_more: false,
+        })
+    }
+    fn balances(&self) -> ProviderResult<Vec<ProviderBalance>> {
+        Ok(vec![ProviderBalance {
+            provider_account_id: "mock-savings-1".into(),
+            current_balance_minor: 75_000,
+            available_credit_minor: None,
+            credit_limit_minor: None,
+            currency: "USD".into(),
+            as_of: None,
+        }])
+    }
+    fn liabilities(&self) -> ProviderResult<LiabilitiesResult> {
+        Ok(LiabilitiesResult {
+            capability: Capability::Unsupported,
+            rows: vec![],
+        })
+    }
+}
+
+#[test]
+fn unlinked_account_history_is_not_changed_by_later_provider_events() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+    let savings_id: String = state
+        .with_db(|conn, _h, _s| {
+            conn.query_row(
+                "SELECT account_id FROM account_sources WHERE provider_account_id = 'mock-savings-1'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)
+        })
+        .unwrap();
+    sync::unlink_account(&state, &connection, &savings_id).unwrap();
+
+    let result =
+        sync_connection_by_id_with_client(&state, &connection, &UnlinkedAccountActivity, "manual")
+            .unwrap();
+    assert_eq!(result.transactions_removed, 0);
+    assert_eq!(result.balances_written, 0);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM transactions WHERE provider_transaction_id = 'mock-tx-2' AND removed = 1"
+        ),
+        0
+    );
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 3);
+}
+
+#[test]
+fn disconnecting_institution_unlinks_every_account_and_stops_sync() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+
+    sync::disconnect(&state, &connection).unwrap();
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM connections WHERE status = 'disconnected'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &state,
+            "SELECT count(*) FROM account_sources WHERE unlinked_at IS NOT NULL"
+        ),
+        2
+    );
+    assert!(sync::list_connections(&state).unwrap().is_empty());
+    let dashboard = dashboard::get(&state, Some("2026-10".into())).unwrap();
+    assert!(dashboard
+        .overview
+        .accounts
+        .iter()
+        .all(|account| account.connection_status.as_deref() == Some("unlinked")));
+
+    let summary = sync::sync_now(&state, "manual").unwrap();
+    assert_eq!(summary.skip_reason.as_deref(), Some("no_connections"));
 }

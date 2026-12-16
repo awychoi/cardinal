@@ -75,6 +75,18 @@ pub struct SyncSummary {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ConnectionAccountView {
+    pub account_id: String,
+    pub display_name: String,
+    pub issuer: String,
+    pub last_four: Option<String>,
+    pub account_type: String,
+    pub currency: String,
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConnectionView {
     pub id: String,
     pub provider: String,
@@ -90,6 +102,9 @@ pub struct ConnectionView {
     /// cross-vault/fresh restore deliberately resets the reference and deletes
     /// the old token, so the UI must offer a new link instead of update mode.
     pub has_token: bool,
+    /// Accounts still linked to this connection. Unlinked accounts keep their
+    /// history but disappear from this list and are skipped by sync.
+    pub accounts: Vec<ConnectionAccountView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -396,81 +411,94 @@ fn finish_step(
     Ok(())
 }
 
+#[derive(Default)]
+struct AccountLinks {
+    linked: std::collections::HashMap<String, String>,
+    /// Provider account IDs the user deliberately unlinked. Sync must neither
+    /// recreate them nor write transactions, balances, or liabilities for them.
+    unlinked: std::collections::HashSet<String>,
+}
+
 fn ensure_accounts(
     conn: &Connection,
     connection: &ConnectionRow,
     accounts: &[ProviderAccount],
-) -> AppResult<std::collections::HashMap<String, String>> {
+) -> AppResult<AccountLinks> {
     let now = now_rfc3339();
-    let mut map = std::collections::HashMap::new();
+    let mut links = AccountLinks::default();
     for account in accounts {
-        let existing: Option<String> = conn
+        let existing: Option<(String, Option<String>)> = conn
             .query_row(
-                "SELECT account_id FROM account_sources WHERE connection_id = ?1 AND provider_account_id = ?2 AND unlinked_at IS NULL",
+                "SELECT account_id, unlinked_at FROM account_sources \
+                 WHERE connection_id = ?1 AND provider_account_id = ?2",
                 rusqlite::params![connection.id, account.provider_account_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .ok();
-        let id = if let Some(id) = existing {
-            id
-        } else {
-            let id = Uuid::new_v4().to_string();
-            let issuer = connection
-                .institution_name
-                .clone()
-                .unwrap_or_else(|| "Provider".to_string());
-            let last_four = account
-                .mask
-                .chars()
-                .filter(|c| c.is_ascii_digit())
-                .collect::<String>();
-            let last_four = if last_four.len() >= 4 {
-                Some(last_four[last_four.len() - 4..].to_string())
+        if let Some((id, unlinked_at)) = existing {
+            if unlinked_at.is_none() {
+                links.linked.insert(account.provider_account_id.clone(), id);
             } else {
-                None
-            };
-            let account_type = match account.account_type.as_str() {
-                "credit_card" | "charge_card" | "line_of_credit" | "checking" | "savings"
-                | "depository" => account.account_type.as_str(),
-                _ => "other",
-            };
-            conn.execute(
-                "INSERT INTO accounts (id, issuer, display_name, last_four, account_type, currency, \
-                    credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 1, 0, 'provider', ?7, ?7)",
-                rusqlite::params![
-                    id,
-                    issuer,
-                    clean_text(&account.name, 120, false).unwrap_or_else(|_| "Provider account".into()),
-                    last_four,
-                    account_type,
-                    account.currency,
-                    now
-                ],
-            )?;
-            conn.execute(
-                "INSERT INTO account_sources (id, account_id, connection_id, provider_account_id, provider_mask, linked_at, unlinked_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
-                rusqlite::params![
-                    Uuid::new_v4().to_string(),
-                    id,
-                    connection.id,
-                    account.provider_account_id,
-                    account.mask,
-                    now
-                ],
-            )?;
-            id
+                links.unlinked.insert(account.provider_account_id.clone());
+            }
+            continue;
+        }
+
+        let id = Uuid::new_v4().to_string();
+        let issuer = connection
+            .institution_name
+            .clone()
+            .unwrap_or_else(|| "Provider".to_string());
+        let last_four = account
+            .mask
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect::<String>();
+        let last_four = if last_four.len() >= 4 {
+            Some(last_four[last_four.len() - 4..].to_string())
+        } else {
+            None
         };
-        map.insert(account.provider_account_id.clone(), id);
+        let account_type = match account.account_type.as_str() {
+            "credit_card" | "charge_card" | "line_of_credit" | "checking" | "savings"
+            | "depository" => account.account_type.as_str(),
+            _ => "other",
+        };
+        conn.execute(
+            "INSERT INTO accounts (id, issuer, display_name, last_four, account_type, currency, \
+                credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 1, 0, 'provider', ?7, ?7)",
+            rusqlite::params![
+                id,
+                issuer,
+                clean_text(&account.name, 120, false).unwrap_or_else(|_| "Provider account".into()),
+                last_four,
+                account_type,
+                account.currency,
+                now
+            ],
+        )?;
+        conn.execute(
+            "INSERT INTO account_sources (id, account_id, connection_id, provider_account_id, provider_mask, linked_at, unlinked_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+            rusqlite::params![
+                Uuid::new_v4().to_string(),
+                id,
+                connection.id,
+                account.provider_account_id,
+                account.mask,
+                now
+            ],
+        )?;
+        links.linked.insert(account.provider_account_id.clone(), id);
     }
-    Ok(map)
+    Ok(links)
 }
 
 fn apply_page(
     conn: &Connection,
     connection: &ConnectionRow,
-    accounts: &std::collections::HashMap<String, String>,
+    accounts: &AccountLinks,
     changes: &[ProviderTransaction],
     next_cursor: Option<&str>,
 ) -> AppResult<(i64, i64, i64)> {
@@ -481,6 +509,10 @@ fn apply_page(
     let mut removed = 0;
     for change in changes {
         if change.removed {
+            // An unlinked account's history is no longer provider-owned.
+            if accounts.unlinked.contains(&change.provider_account_id) {
+                continue;
+            }
             if let Ok(id) = tx.query_row(
                 "SELECT id FROM transactions WHERE provider_transaction_id = ?1 AND removed = 0",
                 [&change.provider_transaction_id],
@@ -494,7 +526,7 @@ fn apply_page(
             }
             continue;
         }
-        let Some(account_id) = accounts.get(&change.provider_account_id) else {
+        let Some(account_id) = accounts.linked.get(&change.provider_account_id) else {
             continue;
         };
         let existing: Option<String> = tx
@@ -823,7 +855,8 @@ pub fn sync_connection_with_client(
             });
         }
     };
-    let account_map = state.with_db(|conn, _h, _s| ensure_accounts(conn, connection, &accounts))?;
+    let account_links =
+        state.with_db(|conn, _h, _s| ensure_accounts(conn, connection, &accounts))?;
     let capabilities = client.capabilities();
 
     if capabilities.transactions == Capability::Supported {
@@ -879,7 +912,7 @@ pub fn sync_connection_with_client(
                 apply_page(
                     conn,
                     connection,
-                    &account_map,
+                    &account_links,
                     &page.changes,
                     page.next_cursor.as_deref(),
                 )
@@ -951,9 +984,9 @@ pub fn sync_connection_with_client(
     // Balances
     match client.balances() {
         Ok(balances) if capabilities.balances == Capability::Supported => {
-            match state
-                .with_db(|conn, _h, _s| apply_balances(conn, connection, &account_map, &balances))
-            {
+            match state.with_db(|conn, _h, _s| {
+                apply_balances(conn, connection, &account_links.linked, &balances)
+            }) {
                 Ok(count) => {
                     result.balances_written = count;
                     finish_step(state, &mut run, "balances", "success", count, 0, 0, None)?;
@@ -1007,7 +1040,7 @@ pub fn sync_connection_with_client(
     match client.liabilities() {
         Ok(liabilities) => match liabilities.capability {
             Capability::Supported => match state.with_db(|conn, _h, _s| {
-                apply_liabilities(conn, connection, &account_map, &liabilities.rows)
+                apply_liabilities(conn, connection, &account_links.linked, &liabilities.rows)
             }) {
                 Ok(count) => {
                     result.liabilities_status = "success".into();
@@ -1103,9 +1136,38 @@ pub fn list_connections(state: &AppState) -> AppResult<Vec<ConnectionView>> {
         )?;
         let rows = stmt
             .query_map([], |row| {
-                let provider: String = row.get(1)?;
-                let status: String = row.get(4)?;
-                let credential_ref: String = row.get(10)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, i64>(8)? != 0,
+                    row.get::<_, i64>(9)?,
+                    row.get::<_, String>(10)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+
+        let mut connections = Vec::with_capacity(rows.len());
+        for (
+            id,
+            provider,
+            environment,
+            institution_name,
+            status,
+            last_attempt_at,
+            last_success_at,
+            sanitized_error,
+            has_cursor,
+            account_count,
+            credential_ref,
+        ) in rows
+        {
                 // A reference reset by a restore has no Keychain token. A
                 // healthy connection is already proven to have one; for every
                 // other state probe the Keychain so the UI can offer "link
@@ -1127,23 +1189,47 @@ pub fn list_connections(state: &AppState) -> AppResult<Vec<ConnectionView>> {
                     .map(|token| token.is_some())
                     .unwrap_or(false)
                 };
-                Ok(ConnectionView {
-                    id: row.get(0)?,
-                    provider,
-                    environment: row.get(2)?,
-                    institution_name: row.get(3)?,
-                    status,
-                    last_attempt_at: row.get(5)?,
-                    last_success_at: row.get(6)?,
-                    sanitized_error: row.get(7)?,
-                    has_cursor: row.get::<_, i64>(8)? != 0,
-                    account_count: row.get(9)?,
-                    has_token,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+            connections.push(ConnectionView {
+                id: id.clone(),
+                provider,
+                environment,
+                institution_name,
+                status,
+                last_attempt_at,
+                last_success_at,
+                sanitized_error,
+                has_cursor,
+                account_count,
+                has_token,
+                accounts: connection_accounts(conn, &id)?,
+            });
+        }
+        Ok(connections)
     })
+}
+
+fn connection_accounts(
+    conn: &Connection,
+    connection_id: &str,
+) -> AppResult<Vec<ConnectionAccountView>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.display_name, a.issuer, a.last_four, a.account_type, a.currency, a.archived \
+         FROM account_sources s JOIN accounts a ON a.id = s.account_id \
+         WHERE s.connection_id = ?1 AND s.unlinked_at IS NULL \
+         ORDER BY a.display_name COLLATE NOCASE, a.id",
+    )?;
+    let rows = stmt.query_map([connection_id], |row| {
+        Ok(ConnectionAccountView {
+            account_id: row.get(0)?,
+            display_name: row.get(1)?,
+            issuer: row.get(2)?,
+            last_four: row.get(3)?,
+            account_type: row.get(4)?,
+            currency: row.get(5)?,
+            archived: row.get::<_, i64>(6)? != 0,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
 /// True when a restore left a healthy connection without a cursor: it can
@@ -1264,14 +1350,47 @@ pub fn disconnect(state: &AppState, connection_id: &str) -> AppResult<()> {
             ));
     }
     state.with_db(|conn, _h, _s| {
+        let now = now_rfc3339();
         conn.execute(
             "UPDATE connections SET status = 'disconnected', cursor = NULL, updated_at = ?2 WHERE id = ?1",
-            rusqlite::params![connection_id, now_rfc3339()],
+            rusqlite::params![connection_id, now],
+        )?;
+        conn.execute(
+            "UPDATE account_sources SET unlinked_at = ?2 \
+             WHERE connection_id = ?1 AND unlinked_at IS NULL",
+            rusqlite::params![connection_id, now],
         )?;
         let _ = record_event(
             conn,
             "credential_removed",
             "success",
+            Some(serde_json::json!({ "provider": connection.provider })),
+        );
+        Ok(())
+    })
+}
+
+/// Stops syncing one provider account while keeping the account and its
+/// history. The mapping stays in place so a later sync recognizes the
+/// provider account and does not create a duplicate.
+pub fn unlink_account(state: &AppState, connection_id: &str, account_id: &str) -> AppResult<()> {
+    let connection = connection_by_id(state, connection_id)?;
+    if connection.status == "disconnected" {
+        return Err(AppError::Blocked("this connection is disconnected"));
+    }
+    state.with_db(|conn, _h, _s| {
+        let changed = conn.execute(
+            "UPDATE account_sources SET unlinked_at = ?3 \
+             WHERE connection_id = ?1 AND account_id = ?2 AND unlinked_at IS NULL",
+            rusqlite::params![connection_id, account_id, now_rfc3339()],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound);
+        }
+        let _ = record_event(
+            conn,
+            "account_unlinked",
+            "info",
             Some(serde_json::json!({ "provider": connection.provider })),
         );
         Ok(())

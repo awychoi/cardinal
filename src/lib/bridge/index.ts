@@ -120,6 +120,7 @@ export type {
   PlaidTokenChoice,
   RestoreOptions,
   RestoreResult,
+  ConnectionAccountView,
   ConnectionView,
   SyncRunView,
   SyncStatus,

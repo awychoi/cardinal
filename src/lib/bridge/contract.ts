@@ -905,6 +905,17 @@ export type PlaidTokenChoice = z.infer<typeof zPlaidTokenChoice>;
 export type RestoreOptions = z.infer<typeof zRestoreOptions>;
 export type RestoreResult = z.infer<typeof zRestoreResult>;
 
+export const zConnectionAccountView = z
+  .object({
+    accountId: z.string(),
+    displayName: z.string(),
+    issuer: z.string(),
+    lastFour: z.string().nullable(),
+    accountType: z.string(),
+    currency: z.string(),
+    archived: z.boolean(),
+  })
+  .strict();
 export const zConnectionView = z
   .object({
     id: z.string(),
@@ -918,6 +929,7 @@ export const zConnectionView = z
     hasCursor: z.boolean(),
     accountCount: z.number().int(),
     hasToken: z.boolean(),
+    accounts: z.array(zConnectionAccountView),
   })
   .strict();
 export const zSyncStepView = z
@@ -984,6 +996,7 @@ export const zSyncSummary = z
   })
   .strict();
 
+export type ConnectionAccountView = z.infer<typeof zConnectionAccountView>;
 export type ConnectionView = z.infer<typeof zConnectionView>;
 export type SyncRunView = z.infer<typeof zSyncRunView>;
 export type SyncRuntime = z.infer<typeof zSyncRuntime>;
@@ -1144,6 +1157,10 @@ export interface CommandDefs {
     request: { connectionId: string };
     response: { deleted: boolean };
   };
+  connection_account_unlink: {
+    request: { connectionId: string; accountId: string };
+    response: { unlinked: boolean };
+  };
   plaid_status: { request: Record<string, never>; response: { plaid: PlaidStatus } };
   plaid_setup: { request: { environment: PlaidEnvironment }; response: { plaid: PlaidStatus } };
   plaid_test: { request: { environment: PlaidEnvironment }; response: { plaid: PlaidStatus } };
@@ -1253,6 +1270,12 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
   sync_now: zEmpty,
   sync_runs_list: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
   connection_disconnect: z.object({ connectionId: z.string().min(1).max(64) }).strict(),
+  connection_account_unlink: z
+    .object({
+      connectionId: z.string().min(1).max(64),
+      accountId: z.string().min(1).max(64),
+    })
+    .strict(),
   plaid_status: zEmpty,
   plaid_setup: zPlaidEnvironmentRequest,
   plaid_test: zPlaidEnvironmentRequest,
@@ -1321,6 +1344,7 @@ export const responseSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["re
   sync_now: zSyncSummary,
   sync_runs_list: z.object({ runs: z.array(zSyncRunView) }).strict(),
   connection_disconnect: z.object({ deleted: z.boolean() }).strict(),
+  connection_account_unlink: z.object({ unlinked: z.boolean() }).strict(),
   plaid_status: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_setup: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_test: z.object({ plaid: zPlaidStatus }).strict(),

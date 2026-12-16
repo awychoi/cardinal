@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  accountTypeLabel,
   command,
   type ConnectionView,
   type PlaidEnvironment,
@@ -55,6 +56,11 @@ export function ConnectionsSyncPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmingConnection, setConfirmingConnection] = useState<string | null>(null);
+  const [confirmingAccount, setConfirmingAccount] = useState<{
+    connectionId: string;
+    accountId: string;
+  } | null>(null);
 
   async function load() {
     try {
@@ -217,6 +223,50 @@ export function ConnectionsSyncPanel({
       const result = await command("plaid_link_cancel", {});
       setLink(result.link);
       setMessage("Plaid link cancelled.");
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlinkInstitution(connection: ConnectionView) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("connection_disconnect", { connectionId: connection.id });
+      setConfirmingConnection(null);
+      setConfirmingAccount(null);
+      setMessage(
+        `${connection.institutionName ?? "Connection"} unlinked. Imported accounts and history remain.`,
+      );
+      await load();
+      onSyncFinished();
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlinkAccount(
+    connection: ConnectionView,
+    account: ConnectionView["accounts"][number],
+  ) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("connection_account_unlink", {
+        connectionId: connection.id,
+        accountId: account.accountId,
+      });
+      setConfirmingConnection(null);
+      setConfirmingAccount(null);
+      setMessage(`${account.displayName} unlinked. Its history stays in the ledger.`);
+      await load();
+      onSyncFinished();
     } catch (caught) {
       setError(friendlyError(caught));
     } finally {
@@ -426,81 +476,195 @@ export function ConnectionsSyncPanel({
           No bank connected yet. Add Plaid credentials above, or import a CSV.
         </p>
       ) : (
-        <table className="accounts-table">
-          <caption className="sr-only">Provider connections</caption>
-          <thead>
-            <tr>
-              <th scope="col">Institution</th>
-              <th scope="col">Provider</th>
-              <th scope="col">Environment</th>
-              <th scope="col">Status</th>
-              <th scope="col">Last success</th>
-              <th scope="col">Accounts</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {connections.map((connection) => {
-              const statusView = connectionStatusView(connection);
-              return (
-                <tr key={connection.id}>
-                  <td>{connection.institutionName ?? "Provider"}</td>
-                  <td>{connection.provider}</td>
-                  <td>{environmentLabel(connectionEnvironment(connection.environment))}</td>
-                  <td>
-                    <span
-                      className={statusView.className}
-                      title={connection.sanitizedError ?? undefined}
-                    >
-                      {statusView.label}
-                    </span>
-                  </td>
-                  <td>
-                    {connection.lastSuccessAt ? connection.lastSuccessAt.slice(0, 10) : "Never"}
-                  </td>
-                  <td>{connection.accountCount}</td>
-                  <td>
-                    {connection.provider === "plaid" ? (
-                      connection.hasToken ? (
-                        <Button
-                          variant="ghost"
-                          className="btn-small"
-                          onClick={() => void reconnect(connection.id)}
-                          disabled={busy || linkActive}
-                          title={
-                            connection.status === "healthy"
-                              ? "Use Plaid update mode to add accounts or refresh this Item. This reuses the existing Item; it does not create another one."
-                              : "Repair this Item in Plaid update mode without creating another Item."
-                          }
-                        >
-                          {connection.status === "healthy" ? "Update…" : "Reconnect…"}
-                        </Button>
+        <>
+          <p className="fine-print">
+            Unlinking an institution stops its sync and requests removal of its Plaid Item.
+            Unlinking one account stops sync for that account only. Imported accounts and
+            transaction history stay in the ledger either way; archive an unlinked account under All
+            accounts to hide it.
+          </p>
+          <table className="accounts-table">
+            <caption className="sr-only">Provider connections</caption>
+            <thead>
+              <tr>
+                <th scope="col">Institution</th>
+                <th scope="col">Provider</th>
+                <th scope="col">Environment</th>
+                <th scope="col">Status</th>
+                <th scope="col">Last success</th>
+                <th scope="col">Accounts</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {connections.map((connection) => {
+                const statusView = connectionStatusView(connection);
+                const institution = connection.institutionName ?? "Provider";
+                return (
+                  <tr key={connection.id}>
+                    <td>{connection.institutionName ?? "Provider"}</td>
+                    <td>{connection.provider}</td>
+                    <td>{environmentLabel(connectionEnvironment(connection.environment))}</td>
+                    <td>
+                      <span
+                        className={statusView.className}
+                        title={connection.sanitizedError ?? undefined}
+                      >
+                        {statusView.label}
+                      </span>
+                    </td>
+                    <td>
+                      {connection.lastSuccessAt ? connection.lastSuccessAt.slice(0, 10) : "Never"}
+                    </td>
+                    <td>
+                      {connection.accounts.length > 0 ? (
+                        <details className="connection-accounts">
+                          <summary>
+                            {connection.accountCount}{" "}
+                            {connection.accountCount === 1 ? "account" : "accounts"}
+                          </summary>
+                          <ul className="connection-account-list">
+                            {connection.accounts.map((account) => {
+                              const confirming =
+                                confirmingAccount?.connectionId === connection.id &&
+                                confirmingAccount.accountId === account.accountId;
+                              return (
+                                <li key={account.accountId} className="connection-account">
+                                  <span>
+                                    <span className="account-name">{account.displayName}</span>
+                                    <span className="account-meta">
+                                      {account.issuer}
+                                      {account.lastFour ? ` · •••• ${account.lastFour}` : ""}
+                                      {` · ${accountTypeLabel(account.accountType)}`}
+                                      {account.archived ? " · archived" : ""}
+                                    </span>
+                                  </span>
+                                  {readOnly ? null : confirming ? (
+                                    <span className="archive-confirm">
+                                      Unlink?{" "}
+                                      <Button
+                                        variant="danger"
+                                        className="btn-small"
+                                        onClick={() => void unlinkAccount(connection, account)}
+                                        disabled={busy}
+                                        aria-label={`Confirm unlink ${account.displayName}`}
+                                      >
+                                        Unlink
+                                      </Button>{" "}
+                                      <Button
+                                        variant="ghost"
+                                        className="btn-small"
+                                        onClick={() => setConfirmingAccount(null)}
+                                        disabled={busy}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </span>
+                                  ) : (
+                                    <Button
+                                      variant="ghost"
+                                      className="btn-small"
+                                      onClick={() =>
+                                        setConfirmingAccount({
+                                          connectionId: connection.id,
+                                          accountId: account.accountId,
+                                        })
+                                      }
+                                      disabled={busy || linkActive}
+                                      aria-label={`Unlink ${account.displayName} from ${institution}`}
+                                    >
+                                      Unlink
+                                    </Button>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </details>
                       ) : (
-                        <Button
-                          variant="ghost"
-                          className="btn-small"
-                          onClick={() =>
-                            void startLink(connectionEnvironment(connection.environment))
-                          }
-                          disabled={
-                            busy ||
-                            linkActive ||
-                            !plaid?.[connectionEnvironment(connection.environment)].configured
-                          }
-                          title="This connection came from a restore and has no local token. A new link is required."
-                        >
-                          Link again…
-                        </Button>
-                      )
-                    ) : (
-                      <span className="fine-print">—</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                        <span>{connection.accountCount}</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="button-row account-actions">
+                        {connection.provider === "plaid" ? (
+                          connection.hasToken ? (
+                            <Button
+                              variant="ghost"
+                              className="btn-small"
+                              onClick={() => void reconnect(connection.id)}
+                              disabled={busy || linkActive}
+                              title={
+                                connection.status === "healthy"
+                                  ? "Use Plaid update mode to add accounts or refresh this Item. This reuses the existing Item; it does not create another one."
+                                  : "Repair this Item in Plaid update mode without creating another Item."
+                              }
+                            >
+                              {connection.status === "healthy" ? "Update…" : "Reconnect…"}
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              className="btn-small"
+                              onClick={() =>
+                                void startLink(connectionEnvironment(connection.environment))
+                              }
+                              disabled={
+                                busy ||
+                                linkActive ||
+                                !plaid?.[connectionEnvironment(connection.environment)].configured
+                              }
+                              title="This connection came from a restore and has no local token. A new link is required."
+                            >
+                              Link again…
+                            </Button>
+                          )
+                        ) : (
+                          <span className="fine-print">—</span>
+                        )}
+                        {!readOnly ? (
+                          confirmingConnection === connection.id ? (
+                            <span className="archive-confirm">
+                              Unlink institution?{" "}
+                              <Button
+                                variant="danger"
+                                className="btn-small"
+                                onClick={() => void unlinkInstitution(connection)}
+                                disabled={busy}
+                                aria-label={`Confirm unlink ${institution}`}
+                              >
+                                Unlink
+                              </Button>{" "}
+                              <Button
+                                variant="ghost"
+                                className="btn-small"
+                                onClick={() => setConfirmingConnection(null)}
+                                disabled={busy}
+                              >
+                                Cancel
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              className="btn-small"
+                              onClick={() => setConfirmingConnection(connection.id)}
+                              disabled={busy || linkActive}
+                              title="Stop syncing this institution and request removal of its Plaid Item. Imported accounts and transactions stay."
+                              aria-label={`Unlink ${institution} institution`}
+                            >
+                              Unlink…
+                            </Button>
+                          )
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
       )}
 
       {connections.some(
@@ -523,7 +687,7 @@ export function ConnectionsSyncPanel({
       ) ? (
         <p className="fine-print">
           “Link again…” creates a fresh Plaid Item because no local token exists; the restored
-          connection stays until you disconnect it.
+          connection stays until you unlink it.
         </p>
       ) : null}
 

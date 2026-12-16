@@ -641,14 +641,13 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
             connectionId: null,
           };
         } else {
+          const institutionName =
+            mockPlaidLink.environment === "production" ? "Production Bank (mock)" : "Sandbox Bank";
           mockPlaidConnection = {
             id: "mock-plaid-connection",
             provider: "plaid",
             environment: mockPlaidLink.environment ?? "sandbox",
-            institutionName:
-              mockPlaidLink.environment === "production"
-                ? "Production Bank (mock)"
-                : "Sandbox Bank",
+            institutionName,
             status: "healthy",
             lastAttemptAt: "2026-10-24T00:00:00Z",
             lastSuccessAt: "2026-10-24T00:00:00Z",
@@ -656,6 +655,17 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
             hasCursor: true,
             accountCount: 1,
             hasToken: true,
+            accounts: [
+              {
+                accountId: "mock-plaid-account-1",
+                displayName: "Sandbox Card (mock)",
+                issuer: institutionName,
+                lastFour: "0001",
+                accountType: "credit_card",
+                currency: "USD",
+                archived: false,
+              },
+            ],
           };
           mockPlaidLink = {
             ...mockPlaidLink,
@@ -748,8 +758,34 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       break;
     case "connection_disconnect":
       requireUnlocked();
+      if (
+        mockPlaidConnection &&
+        mockPlaidConnection.id === (payload as { connectionId: string }).connectionId
+      ) {
+        mockPlaidConnection = null;
+      }
       data = { deleted: true };
       break;
+    case "connection_account_unlink": {
+      requireUnlocked();
+      const { connectionId, accountId } = payload as { connectionId: string; accountId: string };
+      if (!mockPlaidConnection || mockPlaidConnection.id !== connectionId) {
+        throw new BridgeError("not_found", "Connection not found.");
+      }
+      const remaining = mockPlaidConnection.accounts.filter(
+        (account) => account.accountId !== accountId,
+      );
+      if (remaining.length === mockPlaidConnection.accounts.length) {
+        throw new BridgeError("not_found", "Linked account not found.");
+      }
+      mockPlaidConnection = {
+        ...mockPlaidConnection,
+        accounts: remaining,
+        accountCount: remaining.length,
+      };
+      data = { unlinked: true };
+      break;
+    }
     case "security_events_list": {
       requireUnlocked();
       const limit = (payload as { limit?: number }).limit ?? 20;

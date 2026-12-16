@@ -117,7 +117,7 @@ test("configures Sandbox credentials and links a mock Plaid Item", async ({ page
   await page.getByRole("button", { name: "Link a Sandbox institution…" }).click();
   await expect(page.getByText(/Waiting for the Plaid Sandbox flow/)).toBeVisible();
   await expect(page.getByText(/Sandbox Item linked/)).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole("cell", { name: "Sandbox Bank" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Sandbox Bank", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show verification report" }).click();
   await expect(page.getByLabel("Plaid verification report")).toContainText("accountCount");
   await expect(page.getByLabel("Plaid verification report")).toContainText("Sandbox Bank");
@@ -134,7 +134,9 @@ test("configures Trial credentials and links a mock production Item", async ({ p
   await page.getByRole("button", { name: "Link a real institution…" }).click();
   await expect(page.getByText(/Waiting for the Plaid Trial \/ Production flow/)).toBeVisible();
   await expect(page.getByText(/Trial \/ Production Item linked/)).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole("cell", { name: "Production Bank (mock)" })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Production Bank (mock)", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("cell", { name: "Trial / Production" })).toBeVisible();
 });
 
@@ -148,7 +150,7 @@ test("updates a healthy Plaid connection through update mode", async ({ page }) 
   await expect(page.getByText(/Update the Sandbox Item in your browser/)).toBeVisible();
   await expect(page.getByText(/Waiting for the Plaid Sandbox flow/)).toBeVisible();
   await expect(page.getByText(/Sandbox Item updated/)).toBeVisible({ timeout: 8000 });
-  await expect(page.getByRole("cell", { name: "Sandbox Bank" })).toHaveCount(1);
+  await expect(page.getByRole("cell", { name: "Sandbox Bank", exact: true })).toHaveCount(1);
 });
 
 test("refuses a duplicate Plaid Item before an access token is requested", async ({ page }) => {
@@ -162,5 +164,5 @@ test("refuses a duplicate Plaid Item before an access token is requested", async
     timeout: 8000,
   });
   await expect(page.getByText(/No Plaid access token was requested/)).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Sandbox Bank" })).toHaveCount(1);
+  await expect(page.getByRole("cell", { name: "Sandbox Bank", exact: true })).toHaveCount(1);
 });

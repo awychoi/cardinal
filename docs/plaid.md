@@ -103,9 +103,15 @@ Item:
 Reuse preserves Trial capacity because `/item/remove` is permanent for the allowance. See
 [backups.md](backups.md) for the restore flow.
 
-## Disconnect
+## Unlink an institution or an account
 
-Local disconnect deletes the access token from the Keychain and marks the connection disconnected. It
-first attempts `/item/remove` against the connection's environment; a remote failure does not leave a
-local token behind. For a real Item, confirm in the Plaid Dashboard that the Item is gone; only
-`/item/remove` stops subscription billing.
+**Unlink…** on an institution deletes its access token from the Keychain, attempts `/item/remove`
+against the connection's environment, marks the connection disconnected, and marks its linked
+accounts unlinked. A remote failure does not leave a local token behind. For a real Item, confirm in
+the Plaid Dashboard that the Item is gone; only `/item/remove` stops subscription billing.
+
+Open the account list in an institution row to unlink one account. Sync then skips that account
+while keeping its imported transactions, balances, and history; the dashboard shows it as
+**Unlinked**. The mapping is kept so later syncs do not create a duplicate account. Re-linking the
+institution creates new accounts and does not silently reattach an unlinked one. Archive an unlinked
+account under **Settings → All accounts** to hide it.

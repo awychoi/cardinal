@@ -1157,6 +1157,25 @@ select {
   gap: 6px;
   color: var(--muted);
 }
+.connection-accounts summary {
+  cursor: pointer;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.connection-account-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 220px;
+}
+.connection-account {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
 
 /* ---------- Dashboard ---------- */
 .dashboard {

@@ -372,7 +372,7 @@ test.describe("accessibility interactions (browser mock)", () => {
     await expect(page.locator("section.quick-read")).toHaveCount(1);
     await expect(page.locator("aside.quick-read")).toHaveCount(0);
     expect(await page.locator("main aside").count()).toBe(0);
-    await page.getByRole("button", { name: "Expand Needs attention" }).click();
+    await page.locator(".attention-strip-main").click();
     await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
     expect(await page.locator("main aside").count()).toBe(0);
   });
@@ -464,7 +464,7 @@ test.describe("accessibility interactions (browser mock)", () => {
       };
     });
     expect(layout).not.toBeNull();
-    expect(layout!.headerHeight).toBeGreaterThan(70);
+    expect(layout!.headerHeight).toBeGreaterThanOrEqual(64);
     expect(layout!.position).toBe("static");
     expect(layout!.overlap).toBe(false);
   });

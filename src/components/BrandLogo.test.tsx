@@ -18,7 +18,7 @@ describe("BrandLogo", () => {
     expect(container.firstElementChild).toHaveClass("boot-logo");
     expect(container.firstElementChild).toHaveAttribute("data-brand-mode", "dark");
     expect(container).toHaveTextContent("cardinal");
-    expect(container).toHaveTextContent(/Local-first Card Ledger/i);
+    expect(container).toHaveTextContent(/Local-first balance sheet/i);
   });
 
   it("can be decorative where a heading already names the app", () => {

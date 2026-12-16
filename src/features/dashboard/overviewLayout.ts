@@ -220,9 +220,6 @@ const DEFAULT_CARDS: OverviewCard[] = [
   { kind: "upcoming", x: 7, y: 7, width: 5, height: 7, collapsed: false },
   { kind: "composition", x: 0, y: 14, width: 5, height: 5, collapsed: false },
   { kind: "trend", x: 5, y: 14, width: 7, height: 5, collapsed: false },
-  { kind: "attention", x: 0, y: 19, width: 5, height: 6, collapsed: true },
-  { kind: "utilization", x: 5, y: 19, width: 7, height: 6, collapsed: true },
-  { kind: "month-totals", x: 0, y: 20, width: 12, height: 4, collapsed: true },
 ];
 
 export function defaultOverviewLayout(): OverviewLayout {

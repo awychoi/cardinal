@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   command,
+  isDepositoryAccount,
   type AppInfo,
   type Dashboard,
+  type LedgerRow,
   type Settings,
+  type SpendHistory,
   type SyncStatus,
   type VaultState,
 } from "../lib/bridge";
@@ -11,6 +14,8 @@ import { friendlyError } from "../lib/bridge/errors";
 import { OverviewView } from "../features/dashboard/OverviewView";
 import { OverviewSkeleton } from "../features/dashboard/OverviewSkeleton";
 import { AccountsView } from "../features/dashboard/AccountsView";
+import { CardDeskView } from "../features/dashboard/CardDeskView";
+import { MonthCloseView } from "../features/dashboard/MonthCloseView";
 import { LedgerView } from "../features/dashboard/LedgerView";
 import { useOverviewLayoutPersistence } from "../features/dashboard/useOverviewLayoutPersistence";
 import {
@@ -23,21 +28,26 @@ import { BrandLogo } from "../components/BrandLogo";
 import { RelativeAge } from "../components/RelativeAge";
 import { MakerLink } from "../components/MadeBy";
 import { Button } from "../components/Button";
-import { formatMoney, formatMonthRange, formatSignedMoney, monthLabel } from "../lib/formatting";
+import { formatMoney, formatSignedMoney, monthLabel } from "../lib/formatting";
+import { absoluteAge } from "../lib/relativeTime";
 import { buildWealthModel, totalReported } from "../features/dashboard/wealthModel";
+import type { OnboardingDestination } from "../features/onboarding/OnboardingWizard";
 import type { Theme, ThemeMode } from "../theme/schema";
+import { MonthRibbon } from "./MonthRibbon";
+import { CommandPalette, type PaletteCommand } from "../components/CommandPalette";
 
-type View = "overview" | "accounts" | "transactions" | "settings";
+type View = "overview" | "cards" | "accounts" | "transactions" | "close" | "settings";
 
 const VIEWS: { id: View; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "Balances and spending" },
+  { id: "cards", label: "Cards", hint: "Due dates and cycles" },
   { id: "accounts", label: "Accounts", hint: "Cash and cards" },
   { id: "transactions", label: "Transactions", hint: "All transactions" },
   { id: "settings", label: "Settings", hint: "Preferences" },
 ];
 
 const VIEW_GROUPS: { id: string; label: string; views: View[] }[] = [
-  { id: "money", label: "Your money", views: ["overview", "accounts", "transactions"] },
+  { id: "money", label: "Your money", views: ["overview", "cards", "accounts", "transactions"] },
   { id: "vault", label: "The vault", views: ["settings"] },
 ];
 
@@ -49,6 +59,14 @@ function NavIcon({ view }: { view: View }) {
           <path d="M2.25 8 8 2.75 13.75 8" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M3.6 6.9v6.35h8.8V6.9" strokeLinejoin="round" />
           <path d="M6.4 13.25v-3.6h3.2v3.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case "cards":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1.9" y="3.7" width="12.2" height="8.6" rx="1.8" />
+          <path d="M1.9 6.2h12.2" strokeLinecap="round" />
+          <path d="M4.2 10.5h2.6" strokeLinecap="round" />
         </svg>
       );
     case "accounts":
@@ -75,6 +93,13 @@ function NavIcon({ view }: { view: View }) {
             strokeLinecap="round"
             strokeLinejoin="round"
           />
+        </svg>
+      );
+    case "close":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M3 2.6h8.4l1.6 1.6v9.2H3z" strokeLinejoin="round" />
+          <path d="M5.3 6.3h5.4M5.3 8.7h5.4M5.3 11.1h3.2" strokeLinecap="round" />
         </svg>
       );
     default:
@@ -105,6 +130,8 @@ export function AppShell({
   onVaultChanged,
   themeControl,
   sessionNonce,
+  entryTarget = "overview",
+  onEntryTargetConsumed,
 }: {
   info: AppInfo;
   vault: VaultState;
@@ -121,8 +148,12 @@ export function AppShell({
   onVaultChanged: (vault: VaultState) => void;
   themeControl: ReactNode;
   sessionNonce: number;
+  /** Onboarding may hand off directly to CSV import or Bank connections. */
+  entryTarget?: OnboardingDestination;
+  onEntryTargetConsumed?: () => void;
 }) {
-  const [view, setView] = useState<View>("overview");
+  const initialEntry = entryTarget === "overview" ? null : entryTarget;
+  const [view, setView] = useState<View>(initialEntry ? "settings" : "overview");
   const [month, setMonth] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,10 +170,25 @@ export function AppShell({
   });
   const [resetConfirm, setResetConfirm] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [monthHistory, setMonthHistory] = useState<SpendHistory | null>(null);
+  const [monthHistoryLoading, setMonthHistoryLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
-  const [settingsTarget, setSettingsTarget] = useState<SettingsNavigationTarget | null>(null);
-  const settingsRequestId = useRef(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [ledgerPreset, setLedgerPreset] = useState<{
+    row: LedgerRow;
+    nonce: number;
+  } | null>(null);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsNavigationTarget | null>(
+    initialEntry
+      ? {
+          section: "accounts",
+          accountsTab: initialEntry === "import" ? "import" : "connections",
+          requestId: 1,
+        }
+      : null,
+  );
+  const settingsRequestId = useRef(initialEntry ? 1 : 0);
   // Set while a view switch to Settings is only there to open Add account.
   const skipMainFocusForView = useRef(false);
   const [liveMessage, setLiveMessage] = useState("");
@@ -154,11 +200,12 @@ export function AppShell({
   const previousView = useRef<View | null>(null);
   const previousMonth = useRef<string | null>(null);
   const demo = vault.mode === "demo";
-  // There is no ledger beyond the current month; browsing into the future only
-  // shows empty months that can never have data.
-  const atCurrentMonth = dashboard ? dashboard.month >= dashboard.currentMonth : true;
   const navigationStyle = vault.settings?.navigation ?? "sidebar";
   const sidebar = navigationStyle === "sidebar";
+  const closedMonths = vault.settings?.closedMonths ?? [];
+  const monthClosed = dashboard
+    ? closedMonths.some((entry) => entry.month === dashboard.month)
+    : false;
 
   // A view switch is a page change: move focus into the new content rather
   // than leaving it on a button and letting the next Tab start from the top.
@@ -171,7 +218,9 @@ export function AppShell({
     }
     if (previousView.current === view) return;
     previousView.current = view;
-    setLiveMessage(VIEWS.find((item) => item.id === view)?.label ?? view);
+    setLiveMessage(
+      VIEWS.find((item) => item.id === view)?.label ?? (view === "close" ? "The Close" : view),
+    );
     // An explicit Add account request focuses the create form's own heading;
     // don't steal it back to the main landmark in the same frame.
     const skipMainFocus = view === "settings" && skipMainFocusForView.current;
@@ -187,6 +236,10 @@ export function AppShell({
     const timeout = window.setTimeout(focusMain, 0);
     return () => window.clearTimeout(timeout);
   }, [view]);
+
+  useEffect(() => {
+    if (initialEntry) onEntryTargetConsumed?.();
+  }, [initialEntry, onEntryTargetConsumed]);
 
   useEffect(() => {
     const nextMonth = dashboard?.month;
@@ -226,6 +279,42 @@ export function AppShell({
       cancelled = true;
     };
   }, [demo, refresh, sessionNonce]);
+
+  useEffect(() => {
+    if (!dashboard) {
+      setMonthHistory(null);
+      return;
+    }
+    let cancelled = false;
+    setMonthHistoryLoading(true);
+    (async () => {
+      try {
+        const result = await command("spend_history", {
+          months: 12,
+          endMonth: dashboard.month,
+        });
+        if (!cancelled) setMonthHistory(result);
+      } catch {
+        if (!cancelled) setMonthHistory(null);
+      } finally {
+        if (!cancelled) setMonthHistoryLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dashboard, refresh, sessionNonce]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -303,6 +392,16 @@ export function AppShell({
       )}
     </>
   );
+  const syncAge = latestSuccess ? absoluteAge(latestSuccess) : null;
+  const syncTitle = demo
+    ? "Synthetic demo data"
+    : connections.length === 0
+      ? "No provider connected"
+      : connectionError
+        ? "Provider needs attention"
+        : `${connections.length} connection${connections.length === 1 ? "" : "s"} · ${
+            syncAge ? `synced ${syncAge}` : "not synced yet"
+          }`;
 
   async function runSyncNow() {
     setSyncing(true);
@@ -330,6 +429,82 @@ export function AppShell({
     }
   }
 
+  const searchLedger = useCallback(
+    async (query: string) => command("ledger_search", { query, limit: 8 }),
+    [],
+  );
+
+  const openPaletteTransaction = useCallback((row: LedgerRow) => {
+    setMonth(row.reportingDate.slice(0, 7));
+    setPreset({ accountId: null, search: null, nonce: 0 });
+    setLedgerPreset({ row, nonce: Date.now() });
+    setView("transactions");
+    setPaletteOpen(false);
+  }, []);
+
+  const paletteCommands: PaletteCommand[] = [
+    {
+      id: "overview",
+      label: "Overview",
+      hint: "Balances and spending",
+      onSelect: () => setView("overview"),
+    },
+    {
+      id: "cards",
+      label: "Card desk",
+      hint: "Due dates, statement cycles, and wallet",
+      onSelect: () => setView("cards"),
+    },
+    {
+      id: "accounts",
+      label: "Accounts",
+      hint: "Cash and cards",
+      onSelect: () => setView("accounts"),
+    },
+    {
+      id: "transactions",
+      label: "Transactions",
+      hint: "The month's ledger",
+      onSelect: () => setView("transactions"),
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      hint: "Edition, sync, backups, and privacy",
+      onSelect: () => setView("settings"),
+    },
+  ];
+  if (dashboard && (monthClosed || dashboard.month < dashboard.currentMonth)) {
+    paletteCommands.push({
+      id: "close-month",
+      label: "The Close",
+      hint: `${monthLabel(dashboard.month)} · review and close`,
+      onSelect: () => setView("close"),
+    });
+  }
+  if (!demo) {
+    paletteCommands.push({
+      id: "add-account",
+      label: "Add account",
+      hint: "Open the manual account form",
+      onSelect: addAccount,
+    });
+  }
+  if (!demo && connections.length > 0) {
+    paletteCommands.push({
+      id: "sync-now",
+      label: "Sync now",
+      hint: "Pull fresh balances and transactions",
+      onSelect: () => void runSyncNow(),
+    });
+  }
+  paletteCommands.push({
+    id: "lock",
+    label: demo ? "Exit demo" : "Lock now",
+    hint: demo ? "Return to your locked real vault" : "Close the ledger and lock the vault",
+    onSelect: () => void (demo ? onExitDemo() : onLock()),
+  });
+
   const brand = (
     <div className="brand">
       <BrandLogo mode={mode} />
@@ -339,6 +514,9 @@ export function AppShell({
 
   const navCounts: Partial<Record<View, number>> = dashboard
     ? {
+        cards: dashboard.overview.accounts.filter(
+          (account) => account.included && !isDepositoryAccount(account.accountType),
+        ).length,
         accounts: dashboard.overview.accounts.filter((account) => account.included).length,
         // Row count already includes every visible row in the month, all
         // currencies. Other-currency rows are a subset, not an addition.
@@ -583,7 +761,7 @@ export function AppShell({
       {sidebar ? (
         <aside className="sidebar" aria-label="Sidebar">
           <div className="sidebar-head">{brand}</div>
-          {sideNet}
+          {view === "overview" ? null : sideNet}
           {navigation}
           <div className="side-foot">
             <div className="side-controls">
@@ -616,103 +794,72 @@ export function AppShell({
         <header className="header">
           {sidebar ? null : brand}
 
-          {view === "settings" ? (
+          {view === "settings" || view === "close" ? (
             <div className="header-context">
               <span className="header-context-mark" aria-hidden="true" />
               <span>
-                <span className="header-context-kicker">Settings</span>
-                <span className="header-context-title">Stored on this Mac</span>
+                <span className="header-context-kicker">
+                  {view === "settings" ? "Settings" : "The Close"}
+                </span>
+                <span className="header-context-title">
+                  {view === "settings"
+                    ? "Stored on this Mac"
+                    : dashboard
+                      ? monthLabel(dashboard.month)
+                      : "—"}
+                </span>
               </span>
             </div>
           ) : (
-            <div className="month-nav" aria-label="Selected calendar month">
-              <span className="month-nav-caption" aria-hidden="true">
-                Spending month
-              </span>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Previous month"
-                title={!dashboard ? "The dashboard is still loading" : undefined}
-                disabled={!dashboard}
-                onClick={() => dashboard && setMonth(dashboard.previousMonth)}
-              >
-                ‹
-              </button>
-              <div className="month-display">
-                <span className="month-label">{dashboard ? monthLabel(dashboard.month) : "—"}</span>
-                <span className="month-range">
-                  {dashboard
-                    ? formatMonthRange(dashboard.startDate, dashboard.endDateExclusive)
-                    : ""}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Next month"
-                title={
-                  !dashboard
-                    ? "The dashboard is still loading"
-                    : atCurrentMonth
-                      ? "You’re viewing the current month"
-                      : undefined
-                }
-                disabled={!dashboard || atCurrentMonth}
-                onClick={() => dashboard && setMonth(dashboard.nextMonth)}
-              >
-                ›
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small this-month"
-                title={
-                  !dashboard
-                    ? "The dashboard is still loading"
-                    : dashboard.month === dashboard.currentMonth
-                      ? "You’re viewing the current month"
-                      : undefined
-                }
-                disabled={!dashboard || dashboard.month === dashboard.currentMonth}
-                onClick={() => setMonth(null)}
-              >
-                This month
-              </button>
-            </div>
+            <MonthRibbon
+              dashboard={dashboard}
+              months={monthHistory?.months ?? null}
+              loading={monthHistoryLoading}
+              closedMonths={closedMonths}
+              onSelectMonth={(next) => setMonth(next)}
+              onThisMonth={() => setMonth(null)}
+            />
           )}
 
           <div className="header-actions">
-            <span
-              className="sync-state"
-              role={syncNote ? "status" : undefined}
-              title={syncNote ?? "Balances and the ledger sync from the encrypted store."}
+            <button
+              type="button"
+              className="btn btn-ghost btn-small palette-trigger"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Search everything"
+              aria-keyshortcuts="Meta+K Control+K"
             >
-              <span
-                className={connectionError && !demo ? "dot sync-dot-warn" : "dot dot-success"}
-                aria-hidden="true"
-              />
-              {syncNote ?? syncLabel}
-            </span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                <circle cx="6.8" cy="6.8" r="4.1" />
+                <path d="m10 10 3.4 3.4" strokeLinecap="round" />
+              </svg>
+              <span>Search</span>
+              <kbd>⌘K</kbd>
+            </button>
             {!demo && connections.length > 0 ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                title={syncing ? "A sync is already running" : undefined}
-                onClick={() => void runSyncNow()}
-                disabled={syncing}
-              >
-                {syncing ? "Syncing…" : "Sync now"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                title={demo ? "Demo mode has no provider to sync" : "No provider connected"}
-                disabled
-              >
-                Sync now
-              </button>
-            )}
+              <>
+                <span
+                  className="sync-state"
+                  role={syncNote ? "status" : undefined}
+                  title={syncNote ?? syncTitle}
+                >
+                  <span
+                    className={connectionError ? "dot sync-dot-warn" : "dot dot-success"}
+                    aria-hidden="true"
+                  />
+                  <span className="sync-label">{syncNote ?? syncLabel}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  title={syncing ? "A sync is already running" : undefined}
+                  onClick={() => void runSyncNow()}
+                  disabled={syncing}
+                >
+                  {syncing ? "Syncing…" : "Sync now"}
+                </button>
+              </>
+            ) : null}
             {sidebar ? null : themeControl}
             {sidebar ? null : lockButton}
           </div>
@@ -790,77 +937,108 @@ export function AppShell({
         {sidebar ? null : navigation}
 
         <main className="content" id="main-content" ref={mainRef} tabIndex={-1}>
-          {error ? (
-            <section className="empty-state" role="alert">
-              <h1>Dashboard unavailable</h1>
-              <p className="error-text">{error}</p>
-              <Button variant="primary" onClick={() => setRefresh((value) => value + 1)}>
-                Retry
-              </Button>
-            </section>
-          ) : loading && !dashboard ? (
-            <OverviewSkeleton />
-          ) : dashboard ? (
-            view === "overview" ? (
-              <OverviewView
-                dashboard={dashboard}
-                theme={theme}
-                mode={mode}
-                readOnly={demo}
-                onAddAccount={addAccount}
-                onOpenAccounts={() => setView("accounts")}
-                onOpenSettings={() => openSettings("accounts", "connections")}
-                onOpenSettingsAccounts={() => openSettings("accounts", "accounts")}
-                onOpenTransactions={() => setView("transactions")}
-                onOpenAccount={filterAccount}
-                dismissedMissingBalance={missingBalanceDismissed}
-                onDismissMissingBalance={dismissMissingBalance}
-                onRestoreMissingBalance={restoreMissingBalance}
-                overviewLayout={overviewLayout}
-                onOverviewLayoutChange={setOverviewLayout}
-                expansionStore={overviewExpansion}
-              />
-            ) : view === "accounts" ? (
-              <AccountsView
-                dashboard={dashboard}
-                theme={theme}
-                readOnly={demo}
-                onFilterAccount={filterAccount}
-                onAddAccount={addAccount}
-              />
-            ) : view === "transactions" ? (
-              <LedgerView
-                dashboard={dashboard}
-                presetAccountId={preset.accountId}
-                presetSearch={preset.search}
-                presetNonce={preset.nonce}
-                onClearPreset={() => setPreset({ accountId: null, search: null, nonce: 0 })}
-                onChanged={() => setRefresh((value) => value + 1)}
-                onChangeMonth={(next) => setMonth(next)}
-                readOnly={demo}
-              />
+          <div className="view-transition" key={view}>
+            {error ? (
+              <section className="empty-state" role="alert">
+                <h1>Dashboard unavailable</h1>
+                <p className="error-text">{error}</p>
+                <Button variant="primary" onClick={() => setRefresh((value) => value + 1)}>
+                  Retry
+                </Button>
+              </section>
+            ) : loading && !dashboard ? (
+              <OverviewSkeleton />
+            ) : dashboard ? (
+              view === "overview" ? (
+                <OverviewView
+                  dashboard={dashboard}
+                  theme={theme}
+                  mode={mode}
+                  readOnly={demo}
+                  onAddAccount={addAccount}
+                  onOpenAccounts={() => setView("accounts")}
+                  onOpenSettings={() => openSettings("accounts", "connections")}
+                  onOpenSettingsAccounts={() => openSettings("accounts", "accounts")}
+                  onOpenTransactions={() => setView("transactions")}
+                  onOpenAccount={filterAccount}
+                  dismissedMissingBalance={missingBalanceDismissed}
+                  onDismissMissingBalance={dismissMissingBalance}
+                  onRestoreMissingBalance={restoreMissingBalance}
+                  overviewLayout={overviewLayout}
+                  onOverviewLayoutChange={setOverviewLayout}
+                  expansionStore={overviewExpansion}
+                  onOpenClose={() => setView("close")}
+                  monthClosed={monthClosed}
+                />
+              ) : view === "cards" ? (
+                <CardDeskView
+                  dashboard={dashboard}
+                  theme={theme}
+                  readOnly={demo}
+                  onAddAccount={addAccount}
+                  onManageAccounts={() => openSettings("accounts", "accounts")}
+                  onOpenAccount={filterAccount}
+                  onChanged={() => setRefresh((value) => value + 1)}
+                />
+              ) : view === "accounts" ? (
+                <AccountsView
+                  dashboard={dashboard}
+                  theme={theme}
+                  readOnly={demo}
+                  onFilterAccount={filterAccount}
+                  onAddAccount={addAccount}
+                />
+              ) : view === "transactions" ? (
+                <LedgerView
+                  dashboard={dashboard}
+                  presetAccountId={preset.accountId}
+                  presetSearch={preset.search}
+                  presetNonce={preset.nonce}
+                  onClearPreset={() => setPreset({ accountId: null, search: null, nonce: 0 })}
+                  onChanged={() => setRefresh((value) => value + 1)}
+                  onChangeMonth={(next) => setMonth(next)}
+                  readOnly={demo}
+                  presetRow={ledgerPreset?.row ?? null}
+                  presetRowNonce={ledgerPreset?.nonce ?? 0}
+                />
+              ) : view === "close" ? (
+                <MonthCloseView
+                  dashboard={dashboard}
+                  closedMonths={closedMonths}
+                  onSettingsChanged={onSettingsChanged}
+                  onBack={() => setView("overview")}
+                />
+              ) : (
+                <SettingsView
+                  vault={vault}
+                  mode={mode}
+                  sessionNonce={sessionNonce}
+                  onSettingsChanged={onSettingsChanged}
+                  onLock={onLock}
+                  onAccountsChanged={() => setRefresh((value) => value + 1)}
+                  onDataChanged={() => setRefresh((value) => value + 1)}
+                  onVaultChanged={onVaultChanged}
+                  demo={demo}
+                  onOpenDemo={onOpenDemo}
+                  onResetDemo={onResetDemo}
+                  target={settingsTarget}
+                  onTargetConsumed={consumeSettingsTarget}
+                />
+              )
             ) : (
-              <SettingsView
-                vault={vault}
-                mode={mode}
-                sessionNonce={sessionNonce}
-                onSettingsChanged={onSettingsChanged}
-                onLock={onLock}
-                onAccountsChanged={() => setRefresh((value) => value + 1)}
-                onDataChanged={() => setRefresh((value) => value + 1)}
-                onVaultChanged={onVaultChanged}
-                demo={demo}
-                onOpenDemo={onOpenDemo}
-                onResetDemo={onResetDemo}
-                target={settingsTarget}
-                onTargetConsumed={consumeSettingsTarget}
-              />
-            )
-          ) : (
-            <p className="muted">No dashboard data available.</p>
-          )}
+              <p className="muted">No dashboard data available.</p>
+            )}
+          </div>
         </main>
       </div>
+      {paletteOpen ? (
+        <CommandPalette
+          commands={paletteCommands}
+          onClose={() => setPaletteOpen(false)}
+          onSearch={searchLedger}
+          onOpenTransaction={openPaletteTransaction}
+        />
+      ) : null}
     </div>
   );
 }

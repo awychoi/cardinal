@@ -11,6 +11,22 @@ import { getTheme } from "../../theme";
 import { OverviewView } from "./OverviewView";
 import { defaultOverviewLayout, type OverviewLayout } from "./overviewLayout";
 
+/** The full arrangement with the deeper cards, used by tests that inspect them. */
+const DEEP_LAYOUT: OverviewLayout = {
+  version: 2,
+  cards: [
+    { kind: "net-position", x: 0, y: 0, width: 7, height: 7, collapsed: false },
+    { kind: "summary", x: 7, y: 0, width: 5, height: 7, collapsed: false },
+    { kind: "accounts", x: 0, y: 7, width: 7, height: 7, collapsed: false },
+    { kind: "upcoming", x: 7, y: 7, width: 5, height: 7, collapsed: false },
+    { kind: "composition", x: 0, y: 14, width: 5, height: 5, collapsed: false },
+    { kind: "trend", x: 5, y: 14, width: 7, height: 5, collapsed: false },
+    { kind: "attention", x: 0, y: 19, width: 5, height: 6, collapsed: true },
+    { kind: "utilization", x: 5, y: 19, width: 7, height: 6, collapsed: true },
+    { kind: "month-totals", x: 0, y: 20, width: 12, height: 4, collapsed: true },
+  ],
+};
+
 function renderOverview(
   themeId = "ledger",
   dashboard = mockDashboard("demo", "2026-10"),
@@ -18,6 +34,7 @@ function renderOverview(
     readOnly?: boolean;
     onOpenAccounts?: () => void;
     onOpenSettingsAccounts?: () => void;
+    layout?: OverviewLayout | null;
   } = {},
 ) {
   const callbacks = {
@@ -32,6 +49,7 @@ function renderOverview(
       dashboard={dashboard}
       theme={getTheme(themeId)}
       readOnly={options.readOnly}
+      overviewLayout={options.layout === null ? undefined : (options.layout ?? DEEP_LAYOUT)}
       onAddAccount={callbacks.onAddAccount}
       onOpenAccounts={callbacks.onOpenAccounts}
       onOpenSettings={callbacks.onOpenSettings}
@@ -55,6 +73,7 @@ describe("OverviewView", () => {
       <OverviewView
         dashboard={mockDashboard("demo", "2026-10")}
         theme={getTheme("ledger")}
+        overviewLayout={DEEP_LAYOUT}
         onAddAccount={vi.fn()}
         onOpenAccounts={vi.fn()}
         onOpenSettings={vi.fn()}
@@ -781,7 +800,7 @@ describe("OverviewView layout safety and review routing", () => {
     await user.click(screen.getByRole("button", { name: "Reset", exact: true }));
     expect(screen.queryByRole("heading", { name: "Top categories" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add Month totals card" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Month totals card" })).toBeInTheDocument();
     expect(document.querySelector(".overview-edit-status")).toHaveTextContent(
       "Reset to the default card arrangement.",
     );

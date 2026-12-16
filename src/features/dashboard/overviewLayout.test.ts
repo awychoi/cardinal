@@ -49,7 +49,7 @@ function position(layout: OverviewLayout, kind: OverviewCard["kind"]) {
 }
 
 describe("overview layout", () => {
-  it("starts with the familiar overview cards positioned on the grid, deeper cards collapsed", () => {
+  it("starts with the briefing cards positioned on the grid and no collapsed shells", () => {
     expect(
       DEFAULT_OVERVIEW_LAYOUT.cards.map((item) => [
         item.kind,
@@ -65,15 +65,12 @@ describe("overview layout", () => {
       ["upcoming", 7, 7, 5, 7],
       ["composition", 0, 14, 5, 5],
       ["trend", 5, 14, 7, 5],
-      ["attention", 0, 19, 5, 6],
-      ["utilization", 5, 19, 7, 6],
-      ["month-totals", 0, 20, 12, 4],
     ]);
-    const collapsed = DEFAULT_OVERVIEW_LAYOUT.cards
-      .filter((item) => item.collapsed)
-      .map((item) => item.kind);
-    expect(collapsed).toEqual(["attention", "utilization", "month-totals"]);
+    expect(DEFAULT_OVERVIEW_LAYOUT.cards.filter((item) => item.collapsed)).toEqual([]);
     expect(availableOverviewCardKinds(DEFAULT_OVERVIEW_LAYOUT)).toEqual([
+      "attention",
+      "utilization",
+      "month-totals",
       "top-categories",
       "top-merchants",
       "pace",
@@ -84,7 +81,7 @@ describe("overview layout", () => {
   it("treats a missing saved layout as defaults and an empty list as no cards", () => {
     expect(kinds(normalizeOverviewLayout(null))).toEqual(kinds(defaultOverviewLayout()));
     expect(normalizeOverviewLayout({ version: 2, cards: [] }).cards).toEqual([]);
-    expect(normalizeOverviewLayout({ version: 3, cards: [] } as never).cards.length).toBe(9);
+    expect(normalizeOverviewLayout({ version: 3, cards: [] } as never).cards.length).toBe(6);
   });
 
   it("migrates a version-1 order-only layout into the same default positions", () => {
@@ -124,13 +121,13 @@ describe("overview layout", () => {
   it("adds cards at the first free spot and removes them without touching the rest", () => {
     const base = defaultOverviewLayout();
     const added = addOverviewCard(base, "top-merchants");
-    expect(position(added, "top-merchants")).toEqual({ x: 0, y: 21, width: 6, height: 6 });
+    expect(position(added, "top-merchants")).toEqual({ x: 0, y: 19, width: 6, height: 6 });
     expect(addOverviewCard(added, "top-merchants")).toBe(added);
 
-    // Removing two bottom cards opens a slot on row 19 for a five-row card.
-    const opened = removeOverviewCard(removeOverviewCard(base, "utilization"), "month-totals");
+    // Removing both bottom chart cards opens row 14 for a five-row card.
+    const opened = removeOverviewCard(removeOverviewCard(base, "composition"), "trend");
     const filled = addOverviewCard(opened, "pace");
-    expect(position(filled, "pace")).toEqual({ x: 5, y: 19, width: 5, height: 5 });
+    expect(position(filled, "pace")).toEqual({ x: 0, y: 14, width: 5, height: 5 });
 
     const removed = removeOverviewCard(added, "top-merchants");
     expect(kinds(removed)).toEqual(kinds(base));
@@ -207,16 +204,20 @@ describe("overview layout", () => {
   });
 
   it("expands into space, keeps the gap on collapse, then tidies cards upward", () => {
-    const base = defaultOverviewLayout();
+    const base = layoutOf([
+      { kind: "attention", x: 0, y: 0, width: 5, height: 6, collapsed: true },
+      { kind: "utilization", x: 5, y: 0, width: 7, height: 6, collapsed: true },
+      { kind: "month-totals", x: 0, y: 1, width: 12, height: 4, collapsed: true },
+    ]);
     const expanded = setOverviewCardCollapsed(base, "attention", false);
-    expect(position(expanded, "attention")?.y).toBe(19);
-    expect(position(expanded, "month-totals")?.y).toBe(25);
-    expect(position(expanded, "utilization")?.y).toBe(19);
+    expect(position(expanded, "attention")?.y).toBe(0);
+    expect(position(expanded, "month-totals")?.y).toBe(6);
+    expect(position(expanded, "utilization")?.y).toBe(0);
 
     const collapsed = setOverviewCardCollapsed(expanded, "attention", true);
-    expect(position(collapsed, "month-totals")?.y).toBe(25);
+    expect(position(collapsed, "month-totals")?.y).toBe(6);
     const tidied = tidyOverviewLayout(collapsed);
-    expect(position(tidied, "month-totals")?.y).toBe(20);
+    expect(position(tidied, "month-totals")?.y).toBe(1);
     expect(tidyOverviewLayout(base)).toBe(base);
 
     expect(setOverviewCardCollapsed(base, "attention", true)).toBe(base);

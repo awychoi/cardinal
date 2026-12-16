@@ -66,6 +66,8 @@ export function LedgerView({
   onChanged,
   onChangeMonth,
   readOnly,
+  presetRow,
+  presetRowNonce,
 }: {
   dashboard: Dashboard;
   presetAccountId: string | null;
@@ -75,6 +77,9 @@ export function LedgerView({
   onChanged: () => void;
   onChangeMonth: (month: string) => void;
   readOnly: boolean;
+  /** A transaction opened from the command palette, independent of page filters. */
+  presetRow?: LedgerRow | null;
+  presetRowNonce?: number;
 }) {
   const [mode, setMode] = useState<Mode>("transactions");
   const [searchInput, setSearchInput] = useState("");
@@ -116,8 +121,29 @@ export function LedgerView({
   // detail from leaking into the next month when the header moves.
   useEffect(() => {
     setPage(0);
-    setSelected(null);
+    setSelected((current) =>
+      current &&
+      current.reportingDate >= dashboard.startDate &&
+      current.reportingDate < dashboard.endDateExclusive
+        ? current
+        : null,
+    );
   }, [dashboard.startDate, dashboard.endDateExclusive]);
+
+  useEffect(() => {
+    if (!presetRow || !presetRowNonce) return;
+    setMode("transactions");
+    setAccount("");
+    setCategory("");
+    setStatus("all");
+    setTxType("");
+    setSort("date_desc");
+    setPage(0);
+    setSearchInput(presetRow.merchant);
+    setSearch(presetRow.merchant);
+    setSelected(presetRow);
+    setAnnouncement(`Details opened for ${presetRow.merchant}.`);
+  }, [presetRow, presetRowNonce]);
 
   useEffect(() => {
     if (presetNonce === 0) return;

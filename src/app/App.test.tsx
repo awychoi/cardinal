@@ -4,7 +4,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { __resetMockBridge, __setMockSettings, __setMockVaultState } from "../mocks/bridge";
 import { archiveMockAccount, createMockAccount, mockAccounts, mockDashboard } from "../mocks/data";
-import { command } from "../lib/bridge";
+import { command, type StoredOverviewLayout } from "../lib/bridge";
+
+const DEEP_LAYOUT: StoredOverviewLayout = {
+  version: 2,
+  cards: [
+    { kind: "net-position", x: 0, y: 0, width: 7, height: 7, collapsed: false },
+    { kind: "summary", x: 7, y: 0, width: 5, height: 7, collapsed: false },
+    { kind: "accounts", x: 0, y: 7, width: 7, height: 7, collapsed: false },
+    { kind: "upcoming", x: 7, y: 7, width: 5, height: 7, collapsed: false },
+    { kind: "composition", x: 0, y: 14, width: 5, height: 5, collapsed: false },
+    { kind: "trend", x: 5, y: 14, width: 7, height: 5, collapsed: false },
+    { kind: "attention", x: 0, y: 19, width: 5, height: 6, collapsed: true },
+    { kind: "utilization", x: 5, y: 19, width: 7, height: 6, collapsed: true },
+    { kind: "month-totals", x: 0, y: 20, width: 12, height: 4, collapsed: true },
+  ],
+};
 
 async function unlock() {
   const user = userEvent.setup();
@@ -43,7 +58,8 @@ describe("app shell", () => {
 
   it("unlocks through the typed bridge and shows the secure shell", async () => {
     await unlock();
-    expect(screen.getByText(/No provider connected/)).toBeInTheDocument();
+    expect(screen.queryByText(/No provider connected/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync now" })).not.toBeInTheDocument();
     expect(screen.getByText(/Mock desktop bridge/)).toBeInTheDocument();
     await waitFor(() => expect(document.getElementById("main-content")).toHaveFocus());
   });
@@ -112,7 +128,10 @@ describe("app shell", () => {
       includeInOverview: true,
     });
 
-    await unlock();
+    const user = await unlock();
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(nav).getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts", level: 1 });
     const side = document.querySelector(".side-net") as HTMLElement;
     expect(side).toHaveTextContent("No USD accounts in your net position");
     expect(side).not.toHaveTextContent("No accounts yet");
@@ -135,7 +154,10 @@ describe("app shell", () => {
       includeInOverview: false,
     });
 
-    await unlock();
+    const user = await unlock();
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(nav).getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts", level: 1 });
     const side = document.querySelector(".side-net") as HTMLElement;
     expect(side).toHaveTextContent("All accounts are excluded from totals");
     expect(side).not.toHaveTextContent("No accounts yet");
@@ -156,13 +178,17 @@ describe("app shell", () => {
       includeInOverview: true,
     });
 
-    await unlock();
+    const user = await unlock();
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(nav).getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts", level: 1 });
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
     expect(within(sidebar).getByText("No cash accounts")).toBeInTheDocument();
     expect(within(sidebar).queryByText("Not reported")).not.toBeInTheDocument();
   });
 
   it("matches the nav badge, ledger meta, and all-rows detail on mixed currencies", async () => {
+    __setMockSettings({ overviewLayout: DEEP_LAYOUT });
     const user = await unlock();
     const dashboard = mockDashboard("real", "2026-10");
     expect(dashboard.summary.otherCurrencyRowCount).toBeGreaterThan(0);
@@ -224,6 +250,7 @@ describe("app shell", () => {
   });
 
   it("keeps expansion restore provenance across a view switch and multiple expansions", async () => {
+    __setMockSettings({ overviewLayout: DEEP_LAYOUT });
     const user = await unlock();
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const monthY = () =>
@@ -254,19 +281,17 @@ describe("app shell", () => {
     expect(monthY()).toBe("20");
   });
 
-  it("walks the onboarding wizard by skipping every optional step", async () => {
+  it("starts onboarding with three peer doors and no Plaid credential form", async () => {
     __setMockSettings({ onboardingCompleted: false });
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Unlock vault" }));
-    expect(await screen.findByText("Connect your bank.")).toBeInTheDocument();
-    expect(screen.getByText(/macOS Keychain/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Continue without a bank" }));
-    expect(await screen.findByText("Set your reporting timezone.")).toBeInTheDocument();
-    expect(screen.getByText(/Detected from this Mac/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("You're all set.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Finish setup" }));
+    expect(await screen.findByText("Start with what you have.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add an account manually" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import a statement" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect a bank" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /credentials/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skip setup" }));
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 
@@ -275,9 +300,9 @@ describe("app shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Unlock vault" }));
-    await screen.findByText("Connect your bank.");
+    await screen.findByText("Start with what you have.");
     await user.click(screen.getByRole("button", { name: "Add an account manually" }));
-    expect(await screen.findByText("Add an account manually.")).toBeInTheDocument();
+    expect(await screen.findByText("Add an account.")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Issuer"), "Chase");
     await user.type(screen.getByLabelText("Display name"), "Wizard Card");
     await user.type(screen.getByLabelText(/Last four/), "1234");
@@ -287,32 +312,26 @@ describe("app shell", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Finish setup" }));
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Settings" }));
     const primaryNav = screen.getByRole("navigation", { name: "Primary" });
     await user.click(within(primaryNav).getByRole("button", { name: "Accounts" }));
     expect((await screen.findAllByText("Wizard Card", { exact: true })).length).toBeGreaterThan(0);
   });
 
-  it("saves Plaid credentials through the onboarding credential step", async () => {
+  it("routes the bank door into Settings → Bank connections after onboarding", async () => {
     __setMockSettings({ onboardingCompleted: false });
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Unlock vault" }));
-    await screen.findByText("Connect your bank.");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Add Sandbox credentials/ })).toBeEnabled(),
-    );
-    await user.click(screen.getByRole("button", { name: /Add Sandbox credentials/ }));
-    expect(
-      await screen.findByText(/Sandbox credentials saved to the macOS Keychain/),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Stored in Keychain")).toBeInTheDocument();
+    await screen.findByText("Start with what you have.");
+    await user.click(screen.getByRole("button", { name: "Connect a bank" }));
+    expect(await screen.findByText("Set your reporting timezone.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Set your reporting timezone.");
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText(/Sandbox credentials \(Keychain\)/)).toBeInTheDocument();
+    expect(await screen.findByText("You're all set.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish setup" }));
-    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("tab", { name: "Bank connections", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   it("routes every Add account entry point straight into the create form", async () => {

@@ -41,6 +41,35 @@ function optionIndex(value: string): number | null {
   return value === "" ? null : Number(value);
 }
 
+function mappingToForm(mapping: CsvMapping): MappingForm {
+  return {
+    dateColumn: String(mapping.dateColumn),
+    descriptionColumn: String(mapping.descriptionColumn),
+    amountColumn: mapping.amountColumn === null ? "" : String(mapping.amountColumn),
+    debitColumn: mapping.debitColumn === null ? "" : String(mapping.debitColumn),
+    creditColumn: mapping.creditColumn === null ? "" : String(mapping.creditColumn),
+    categoryColumn: mapping.categoryColumn === null ? "" : String(mapping.categoryColumn),
+    sourceIdColumn: mapping.sourceIdColumn === null ? "" : String(mapping.sourceIdColumn),
+    dateFormat: mapping.dateFormat as MappingForm["dateFormat"],
+    signConvention: mapping.signConvention as MappingForm["signConvention"],
+    creditType: mapping.creditType as MappingForm["creditType"],
+  };
+}
+
+function mappingFitsHeaders(mapping: CsvMapping, headerCount: number): boolean {
+  return [
+    mapping.dateColumn,
+    mapping.descriptionColumn,
+    mapping.amountColumn,
+    mapping.debitColumn,
+    mapping.creditColumn,
+    mapping.categoryColumn,
+    mapping.sourceIdColumn,
+  ]
+    .filter((value): value is number => value !== null)
+    .every((index) => index < headerCount);
+}
+
 export function ImportExportPanel({ onChanged }: { onChanged: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState("");
@@ -111,7 +140,13 @@ export function ImportExportPanel({ onChanged }: { onChanged: () => void }) {
       const result = await command("import_choose_file", { accountId });
       setJob(result);
       setPreview(null);
-      inferMapping(result.headers);
+      const recipe = batches.find((batch) => batch.accountId === accountId)?.mapping;
+      if (recipe && mappingFitsHeaders(recipe, result.headers.length)) {
+        setMapping(mappingToForm(recipe));
+        setMessage("Reused the last mapping for this account. Check it against this file.");
+      } else {
+        inferMapping(result.headers);
+      }
     } catch (caught) {
       setError(friendlyError(caught));
     } finally {

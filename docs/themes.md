@@ -1,8 +1,9 @@
-# Theme authoring
+# Theme (Edition) authoring
 
 Cardinal's visual themes are JSON documents, not code. A theme selects component variants and sets
 design tokens; adding one needs no React or CSS changes. The picker in Settings → Appearance is
-generated from the bundled files.
+generated from the bundled files, and Settings presents them as **Editions**. Each preview is painted
+from the theme document itself: type, palette, chart form, and card art.
 
 ## Add a theme
 

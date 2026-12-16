@@ -15,7 +15,7 @@ const VARIANTS = [
 describe("workbench lockup", () => {
   it.each(VARIANTS)("$name is a self-contained SVG", ({ svg }) => {
     expect(svg).toContain("<svg");
-    expect(svg).toContain("Local-first card ledger");
+    expect(svg).toContain("local-first balance sheet");
     expect(svg).not.toMatch(/<script\b/i);
     expect(svg).not.toMatch(/<text\b/i);
     expect(svg).not.toMatch(/<foreignObject\b/i);

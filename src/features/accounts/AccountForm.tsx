@@ -7,7 +7,7 @@ import {
   type AccountType,
 } from "../../lib/bridge";
 import { zAccountPayload } from "../../lib/bridge/contract";
-import { currencyExponent, parseCurrencyAmount } from "../../lib/money";
+import { currencyExponent, parseCurrencyAmount, SUPPORTED_CURRENCIES } from "../../lib/money";
 import { Button } from "../../components/Button";
 
 interface Props {
@@ -121,9 +121,9 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
   const [accountType, setAccountType] = useState<AccountType>(
     (initial?.accountType as AccountType | undefined) ?? "credit_card",
   );
-  // The form has no currency picker yet, but editing must never re-denominate
-  // an existing account: a EUR account stays EUR. New accounts remain USD.
-  const [currency] = useState(initial?.currency ?? "USD");
+  // Editing must never re-denominate an existing account: a EUR account stays
+  // EUR. New accounts may choose any supported currency.
+  const [currency, setCurrency] = useState(initial?.currency ?? "USD");
   const [creditLimit, setCreditLimit] = useState(
     initial?.creditLimitMinor != null ? (initial.creditLimitMinor / 100).toFixed(2) : "",
   );
@@ -168,8 +168,7 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
       accountType,
       currency,
       creditLimit: depository || creditLimit.trim() === "" ? null : creditLimit.trim(),
-      currentBalance:
-        depository && canEditBalance && currentBalance.trim() !== "" ? currentBalance.trim() : null,
+      currentBalance: canEditBalance && currentBalance.trim() !== "" ? currentBalance.trim() : null,
       includeInOverview,
     };
     const parsed = zAccountPayload.safeParse(candidate);
@@ -186,10 +185,9 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
       ? moneyFieldError("creditLimit", creditLimit, currency)
       : null;
     if (creditLimitError && !next.creditLimit) next.creditLimit = creditLimitError;
-    const balanceError =
-      depository && canEditBalance
-        ? moneyFieldError("currentBalance", currentBalance, currency)
-        : null;
+    const balanceError = canEditBalance
+      ? moneyFieldError("currentBalance", currentBalance, currency)
+      : null;
     if (balanceError && !next.currentBalance) next.currentBalance = balanceError;
 
     if (!parsed.success || Object.keys(next).length > 0) {
@@ -206,8 +204,12 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
       // generic banner above the form.
       if (caught instanceof BridgeError && caught.code === "invalid_input") {
         const serverErrors: Errors = {};
-        if (!depository) serverErrors.creditLimit = SERVER_MONEY_ERROR;
-        else if (canEditBalance) serverErrors.currentBalance = SERVER_MONEY_ERROR;
+        if (!depository && creditLimit.trim() !== "") {
+          serverErrors.creditLimit = SERVER_MONEY_ERROR;
+        }
+        if (canEditBalance && currentBalance.trim() !== "") {
+          serverErrors.currentBalance = SERVER_MONEY_ERROR;
+        }
         if (Object.keys(serverErrors).length > 0) {
           setErrors(serverErrors);
           focusFirstError(serverErrors);
@@ -384,16 +386,31 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
         </label>
         <label>
           <span className="field-label">Currency</span>
-          <input
+          <select
             id={FIELD_IDS.currency}
             ref={(element) => {
               fieldRefs.current.currency = element;
             }}
             value={currency}
-            readOnly
-            aria-readonly="true"
+            disabled={Boolean(initial)}
+            onChange={(event) => {
+              setCurrency(event.target.value);
+              clearError("currency");
+            }}
             aria-label="Currency"
-          />
+            aria-describedby={initial ? `${FIELD_IDS.currency}-note` : undefined}
+          >
+            {SUPPORTED_CURRENCIES.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.code} — {item.label}
+              </option>
+            ))}
+          </select>
+          {initial ? (
+            <span className="fine-print" id={`${FIELD_IDS.currency}-note`}>
+              Currency can’t change after an account is added.
+            </span>
+          ) : null}
         </label>
         {depository ? (
           canEditBalance ? (
@@ -458,11 +475,46 @@ export function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: 
                 </span>
               ) : null}
             </label>
-            <p className="fine-print account-balance-note">
-              {initial && initial.sourceKind !== "manual"
-                ? "Card balances come from the linked bank connection and can’t be typed here."
-                : "Card balances come from a linked bank connection. A manual card has no current balance until you link a bank; payment details and statement balances don’t set the current balance."}
-            </p>
+            {canEditBalance ? (
+              <label>
+                <span className="field-label">
+                  {initial ? "Update current balance (optional)" : "Current balance (optional)"}
+                </span>
+                <input
+                  id={FIELD_IDS.currentBalance}
+                  ref={(element) => {
+                    fieldRefs.current.currentBalance = element;
+                  }}
+                  value={currentBalance}
+                  onChange={(event) => {
+                    setCurrentBalance(event.target.value);
+                    clearError("currentBalance");
+                  }}
+                  placeholder={initial ? "Leave blank to keep the latest" : "0.00"}
+                  inputMode="decimal"
+                  aria-label={
+                    initial ? "Update current balance (optional)" : "Current balance (optional)"
+                  }
+                  aria-invalid={Boolean(errors.currentBalance)}
+                  aria-describedby={
+                    errors.currentBalance ? `${FIELD_IDS.currentBalance}-error` : undefined
+                  }
+                />
+                {errors.currentBalance ? (
+                  <span className="field-error" id={`${FIELD_IDS.currentBalance}-error`}>
+                    {errors.currentBalance}
+                  </span>
+                ) : null}
+                <span className="fine-print">
+                  What the card owes now. Statement balance, minimum, and due date live under
+                  Payment details.
+                </span>
+              </label>
+            ) : (
+              <p className="fine-print account-balance-note">
+                Card balances come from the linked bank connection and can’t be typed here.
+              </p>
+            )}
           </>
         )}
       </div>

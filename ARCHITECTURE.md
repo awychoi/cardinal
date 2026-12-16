@@ -45,6 +45,12 @@ no network, filesystem, SQL, or Keychain      one command, typed payloads      k
   cards; saved values are bounded, deduplicated, validated against the known card catalogue, and
   checked for grid bounds and collisions. Theme selection never rewrites the layout, so
   arrangements, including cards a theme hides, survive theme changes and relaunches.
+- Closed-month snapshots (month totals, known cash/card/net position, and an optional margin note)
+  live in the encrypted settings table, capped at twelve. A close is only a marker: the ledger stays
+  editable, and later imports are compared with the stored totals rather than rewriting them.
+- Cross-month ledger search, card statement-cycle spend, and merchant-rule previews use the same
+  typed gateway; cycle spend is computed on demand from posted, non-excluded activity and never
+  requires a background index or a new network path.
 - Restored provider snapshots carry a `restored` flag so a rollback never looks like fresh bank data.
 - Demo mode is a separate database and code path with a fixed synthetic key; it cannot open the real
   ledger.

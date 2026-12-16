@@ -29,8 +29,8 @@ test.describe("secure shell (browser mock)", () => {
       "aria-current",
       "page",
     );
-    await expect(page.getByRole("button", { name: "Sync now" })).toBeDisabled();
-    await expect(page.getByText(/No provider connected/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Search everything" })).toBeVisible();
+    await expect(page.getByText(/No provider connected/)).toHaveCount(0);
     await expect(page.locator(".footer")).toHaveCount(0);
     await expect(page.locator(".side-version")).toContainText("by awychoi");
     await expect(page.locator(".side-version")).not.toContainText("SQLCipher");
@@ -131,22 +131,18 @@ test.describe("secure shell (browser mock)", () => {
   test("walks the onboarding wizard with no provider and adds an account", async ({ page }) => {
     await page.goto("/?mockOnboarding=1");
     await page.getByRole("button", { name: "Unlock vault" }).click();
-    await expect(page.getByText("Connect your bank.")).toBeVisible();
-    await expect(page.getByText(/macOS Keychain/)).toBeVisible();
+    await expect(page.getByText("Start with what you have.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import a statement" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect a bank" })).toBeVisible();
     await page.getByRole("button", { name: "Add an account manually" }).click();
-    await expect(page.getByText("Add an account manually.")).toBeVisible();
-    await expect(page.getByText(/Manual cards start without a current balance/)).toBeVisible();
-    await expect(
-      page.getByText(/A manual card has no current balance until you link a bank/),
-    ).toBeVisible();
+    await expect(page.getByText("Add an account.")).toBeVisible();
     await page.getByLabel("Issuer").fill("Chase");
     await page.getByLabel("Display name").fill("Wizard Card");
     await page.getByLabel(/Last four/).fill("1234");
+    await page.getByLabel("Current balance (optional)").fill("420.50");
     await page.getByRole("button", { name: "Add account" }).click();
     await expect(page.getByText("Set your reporting timezone.")).toBeVisible();
-    await expect(
-      page.getByText(/Added Wizard Card.*manual card has no current balance yet/),
-    ).toBeVisible();
+    await expect(page.getByText(/Added Wizard Card/)).toBeVisible();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByText("You're all set.")).toBeVisible();
     await page.getByRole("button", { name: "Finish setup" }).click();
@@ -159,7 +155,7 @@ test.describe("secure shell (browser mock)", () => {
   test("keeps the detected timezone visible and selectable during onboarding", async ({ page }) => {
     await page.goto("/?mockOnboarding=1");
     await page.getByRole("button", { name: "Unlock vault" }).click();
-    await page.getByRole("button", { name: "Continue without a bank" }).click();
+    await page.getByRole("button", { name: "Connect a bank" }).click();
     await expect(page.getByText("Set your reporting timezone.")).toBeVisible();
     await expect(page.getByText(/Detected from this Mac/)).toBeVisible();
     const select = page.getByRole("combobox", { name: "Reporting timezone", exact: true });
@@ -173,22 +169,33 @@ test.describe("secure shell (browser mock)", () => {
     ).toBeVisible();
   });
 
-  test("configures Plaid credentials in onboarding and reports their storage", async ({ page }) => {
+  test("keeps Plaid credential setup in Settings rather than onboarding", async ({ page }) => {
     await page.goto("/?mockOnboarding=1");
     await page.getByRole("button", { name: "Unlock vault" }).click();
+    await expect(page.getByText("Start with what you have.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Add Sandbox credentials/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Connect a bank" }).click();
+    await expect(page.getByText("Set your reporting timezone.")).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: "Accounts", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("tab", { name: "Bank connections", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await page.getByRole("button", { name: /Add Sandbox credentials/ }).click();
     await expect(page.getByText(/Sandbox credentials saved to the macOS Keychain/)).toBeVisible();
-    await expect(page.getByText("Stored in Keychain")).toBeVisible();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByText(/Sandbox credentials \(Keychain\)/)).toBeVisible();
-    await expect(page.getByText(/no bank is linked yet/)).toBeVisible();
   });
 
   test("sends Add account from an empty overview straight to the create form", async ({ page }) => {
     await page.goto("/?mockOnboarding=1&mockAccounts=empty");
     await page.getByRole("button", { name: "Unlock vault" }).click();
-    await expect(page.getByText("Connect your bank.")).toBeVisible();
+    await expect(page.getByText("Start with what you have.")).toBeVisible();
     await page.getByRole("button", { name: "Skip setup" }).click();
     await expect(page.getByText("Add your first account.")).toBeVisible();
     await page.getByRole("button", { name: "Add account" }).click();

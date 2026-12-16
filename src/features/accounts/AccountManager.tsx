@@ -120,9 +120,9 @@ export function AccountManager({
       } else {
         await command("account_create", payload);
         setMessage(
-          isDepositoryAccount(payload.accountType)
+          isDepositoryAccount(payload.accountType) || payload.currentBalance !== null
             ? "Account added."
-            : "Account added. Card balances come from a linked bank connection, so this manual card has no current balance until you link a bank; payment details don’t set it.",
+            : "Account added. Add a current balance now or later so this card counts in your totals.",
         );
       }
       setMode({ kind: "list" });

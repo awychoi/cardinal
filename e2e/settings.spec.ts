@@ -166,10 +166,10 @@ test.describe("settings sections (browser mock)", () => {
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add account", exact: true })).toHaveCount(0);
     await expect(page.locator(".side-add")).toHaveCount(0);
-    await expect(page.locator(".side-add-note")).toHaveText("Demo accounts are read-only.");
 
     await openPrimaryView(page, "Accounts");
     await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
+    await expect(page.locator(".side-add-note")).toHaveText("Demo accounts are read-only.");
     await expect(
       page.getByRole("button", { name: /Add account|Add a bank account|Add a card/ }),
     ).toHaveCount(0);

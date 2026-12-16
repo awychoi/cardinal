@@ -20,7 +20,7 @@
   border: var(--border-width) dashed var(--border-strong);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.02em;
   padding: 4px 10px;
   white-space: nowrap;
@@ -89,7 +89,7 @@
 .attention-strip-cta {
   color: var(--warning);
   flex: none;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.04em;
   margin-left: auto;
@@ -180,7 +180,7 @@
 
 .hero-asof {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.03em;
   margin: 3px 0 0;
 }
@@ -311,7 +311,7 @@
 
 .wealth-beam-note {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
 }
 
@@ -335,7 +335,7 @@
   color: var(--muted);
   display: flex;
   flex-wrap: wrap;
-  font-size: 10.5px;
+  font-size: 11.5px;
   gap: 4px 14px;
   justify-content: space-between;
 }
@@ -367,7 +367,7 @@
 .hero-mini-label,
 .hero-mini-note {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -487,7 +487,7 @@
 
 .quick-read-head p {
   color: var(--qr-muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.03em;
   margin: 1px 0 0;
 }
@@ -516,7 +516,7 @@
 .quick-read-number {
   color: var(--qr-accent);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
   padding-top: 2px;
@@ -538,7 +538,7 @@
 .quick-read-signal-head {
   color: var(--qr-muted);
   display: flex;
-  font-size: 10.5px;
+  font-size: 11.5px;
   gap: 10px;
   justify-content: space-between;
   line-height: 1.35;
@@ -605,7 +605,7 @@
 
 .quick-read .fine-print {
   color: var(--qr-muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.4;
   margin: 0;
   max-width: none;
@@ -711,7 +711,7 @@
   align-items: center;
   display: flex;
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   gap: 6px;
   letter-spacing: 0.1em;
@@ -721,7 +721,7 @@
 
 .glance-column-head > span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .glance-kind-icon {
@@ -799,7 +799,7 @@
 
 .glance-meta {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.35;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -818,7 +818,7 @@
 .glance-money .is-unknown {
   color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -826,7 +826,7 @@
 .glance-money small {
   color: var(--warning);
   font-family: var(--font-sans);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -862,7 +862,7 @@
   color: var(--muted);
   cursor: pointer;
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11.5px;
   min-height: 28px;
   padding: 4px 6px;
 }
@@ -924,7 +924,7 @@
 .due-total-currency {
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -969,7 +969,7 @@
   color: var(--muted);
   display: flex;
   flex-direction: column;
-  font-size: 9.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   gap: 1px;
   justify-content: center;
@@ -1011,7 +1011,7 @@
   color: var(--muted);
   column-gap: 6px;
   display: grid;
-  font-size: 9.5px;
+  font-size: 11px;
   grid-template-columns: 40px minmax(0, 1fr) minmax(58px, auto) minmax(64px, auto);
   letter-spacing: 0.05em;
   margin: 2px 0 0;
@@ -1049,7 +1049,7 @@
 .due-item-date {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   padding-top: 1px;
   white-space: nowrap;
 }
@@ -1085,7 +1085,7 @@
 
 .due-unknown {
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 550;
   letter-spacing: 0;
 }
@@ -1146,7 +1146,7 @@
 
 .trend-summary-lead > span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1163,7 +1163,7 @@
 
 .trend-summary-lead small {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .trend-summary-side {
@@ -1182,7 +1182,7 @@
 .trend-summary-side small {
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -1253,7 +1253,7 @@
   border: var(--border-width) solid var(--border);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.06em;
   padding: 3px 9px;
@@ -1390,7 +1390,7 @@
   color: var(--muted);
   display: flex;
   flex-wrap: wrap;
-  font-size: 10.5px;
+  font-size: 11.5px;
   gap: 4px 8px;
   margin: 2px 0 0;
   padding-top: 7px;
@@ -1398,7 +1398,7 @@
 
 .attention-dismissed .link-button {
   color: var(--accent-ink);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .month-details {
@@ -1443,7 +1443,7 @@
 
 .month-details-stats dt {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -1623,7 +1623,7 @@
     color: var(--muted);
     content: "Balance ";
     font-family: var(--font-sans);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -1637,7 +1637,7 @@
     color: var(--muted);
     content: "Min due ";
     font-family: var(--font-sans);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -1811,7 +1811,7 @@
 .utilization-total-suffix {
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -1856,7 +1856,7 @@
 
 .utilization-value {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1868,7 +1868,7 @@
 .utilization-share {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   text-align: right;
 }
 

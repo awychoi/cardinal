@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { command, type Dashboard, type SpendHistory } from "../../lib/bridge";
 import { friendlyError } from "../../lib/bridge/errors";
-import { formatDateOnly, formatMoney, formatMonthRange, monthLabel } from "../../lib/formatting";
+import {
+  formatDateOnly,
+  formatMoney,
+  formatMonthRange,
+  monthLabel,
+  monthName,
+} from "../../lib/formatting";
 import { Button } from "../../components/Button";
 import type { Theme, ThemeMode } from "../../theme/schema";
 import { buildComposition, toChartData } from "./charts";
@@ -51,6 +57,8 @@ export function OverviewView({
   overviewLayout,
   onOverviewLayoutChange,
   expansionStore,
+  onOpenClose,
+  monthClosed = false,
 }: {
   dashboard: Dashboard;
   theme: Theme;
@@ -74,6 +82,9 @@ export function OverviewView({
    * switches. Tests and standalone renders get a local store when omitted.
    */
   expansionStore?: OverviewExpansionStore;
+  /** Opens The Close for the selected month. Offered on completed months. */
+  onOpenClose?: () => void;
+  monthClosed?: boolean;
 }) {
   const { summary, overview } = dashboard;
   const [history, setHistory] = useState<SpendHistory | null>(null);
@@ -474,6 +485,7 @@ export function OverviewView({
     onEditOverview: beginEditMode,
   };
   const showEmptyCards = layout.cards.length === 0 || (!editing && visibleThemeCards.length === 0);
+  const hasAttentionCard = layout.cards.some((card) => card.kind === "attention");
 
   return (
     <section className="dashboard overview wealth-overview" aria-labelledby="overview-title">
@@ -496,6 +508,15 @@ export function OverviewView({
             <span className="asof-chip" title="Current balances do not change with the month.">
               Balances as of {asOf}
             </span>
+            {onOpenClose && dashboard.month < dashboard.currentMonth ? (
+              <Button
+                variant="secondary"
+                onClick={onOpenClose}
+                aria-label={`Open The Close for ${monthLabel(dashboard.month)}`}
+              >
+                {monthClosed ? "The Close" : `Close ${monthName(dashboard.month)}`}
+              </Button>
+            ) : null}
             <Button
               id="overview-edit-toggle"
               variant={editing ? "primary" : "secondary"}
@@ -620,7 +641,7 @@ export function OverviewView({
 
       <span ref={liveRef} className="sr-only" role="status" aria-live="polite" />
 
-      {visibleAttention.length > 0 ? (
+      {visibleAttention.length > 0 && !hasAttentionCard ? (
         <div className="attention-strip">
           <button type="button" className="attention-strip-main" onClick={revealAttention}>
             <span className="attention-strip-mark" aria-hidden="true">

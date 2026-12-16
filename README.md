@@ -1,6 +1,8 @@
-<img src="docs/design/cardinal-lockup-dark-panel.svg" alt="Cardinal — encrypted personal finance app for macOS" width="320">
+<img src="docs/design/cardinal-lockup-dark-panel.svg" alt="Cardinal — local-first balance sheet for macOS" width="320">
 
-An open-source, encrypted personal finance app for macOS. Import accounts or connect via Plaid to aggregate all transactions in one place, across all accounts. Monitor due dates, review expenses all in one place.
+An open-source, local-first balance sheet for macOS. Import accounts or connect via Plaid to aggregate all transactions in one place, across all accounts. Monitor due dates, review expenses all in one place.
+
+Card Desk brings card statement cycles, the next 30 days of payments, and the cash left after known minimums into one desk. The Close gives a completed month a page, a stamp, and an editable margin note. Search every month with ⌘K; remember CSV mappings per account; enter a manual card's own balance and currency; build a merchant rule from the transaction in front of you.
 
 Built with Tauri 2, React, TypeScript, Rust, and SQLCipher.
 
@@ -73,7 +75,7 @@ Enable the repository's secret-scanning hook once per clone:
 - [Architecture overview](ARCHITECTURE.md)
 - [Plaid setup and linking](docs/plaid.md)
 - [Backup and recovery](docs/backups.md)
-- [Theme authoring](docs/themes.md)
+- [Theme (Edition) authoring](docs/themes.md)
 
 ## License
 

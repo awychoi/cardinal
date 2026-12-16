@@ -246,13 +246,21 @@ describe("AccountForm money validation and manual-card disclosure", () => {
     await waitFor(() => expect(balance).toHaveFocus());
   });
 
-  it("discloses that a manual card has no balance until a bank is linked", () => {
-    renderForm();
-    expect(
-      screen.getByText(
-        "Card balances come from a linked bank connection. A manual card has no current balance until you link a bank; payment details and statement balances don’t set the current balance.",
-      ),
-    ).toBeInTheDocument();
+  it("lets a manual card carry a current balance and choose its currency", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm();
+    await user.type(screen.getByLabelText("Issuer"), "Chase");
+    await user.type(screen.getByLabelText("Display name"), "Manual Card");
+    await user.selectOptions(screen.getByLabelText("Currency"), "EUR");
+    await user.type(screen.getByLabelText("Current balance (optional)"), "420.50");
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      accountType: "credit_card",
+      currency: "EUR",
+      currentBalance: "420.50",
+    });
     expect(document.body.textContent ?? "").not.toMatch(/Rust|src\/themes/);
   });
 

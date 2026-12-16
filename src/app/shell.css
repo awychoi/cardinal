@@ -130,7 +130,7 @@
 
 .side-net-label {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -139,7 +139,7 @@
 .side-net-asof {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -170,7 +170,7 @@
 
 .side-net-value-note {
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.35;
   margin: -1px 0 2px;
 }
@@ -193,7 +193,7 @@
 
 .side-net-key {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -207,7 +207,7 @@
 .side-net-foot {
   color: var(--muted);
   display: grid;
-  font-size: 10.5px;
+  font-size: 11.5px;
   gap: 1px;
   line-height: 1.4;
 }
@@ -249,7 +249,7 @@
   margin: 5px 0 0;
   padding: 0 8px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.45;
 }
 
@@ -274,7 +274,7 @@
 .nav-eyebrow {
   padding: 0 10px 4px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -347,7 +347,7 @@
 .nav-hint {
   display: none;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
 }
@@ -360,7 +360,7 @@
   background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
   text-align: center;
 }
@@ -405,7 +405,7 @@
 
 .side-version {
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .dot-success {
@@ -440,7 +440,7 @@
 .month-nav-caption {
   margin-right: 3px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -459,7 +459,7 @@
 }
 
 .month-range {
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.01em;
 }
 
@@ -478,6 +478,150 @@
   white-space: nowrap;
 }
 
+/* The month ribbon: arrows and the month label for precision, twelve tiny
+   bars for the shape of recent spending. Hatched means the month is still
+   open; solid means it has ended. */
+.month-nav-ribbon {
+  align-items: center;
+  border-radius: var(--radius-panel);
+  gap: 10px;
+  padding: 3px 6px 3px 9px;
+}
+.month-nav-ribbon .month-controls {
+  align-items: center;
+  display: flex;
+  gap: 3px;
+}
+.month-nav-ribbon .month-display {
+  min-width: 150px;
+}
+.month-ribbon {
+  align-items: flex-end;
+  border-left: 1px solid var(--border);
+  display: flex;
+  gap: 1px;
+  height: 40px;
+  padding: 0 0 0 7px;
+}
+.month-ribbon-month {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  gap: 2px;
+  height: 38px;
+  justify-content: flex-end;
+  line-height: 1;
+  min-width: 18px;
+  padding: 2px 1px;
+  text-align: center;
+}
+.month-ribbon-month:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.month-ribbon-month:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.month-ribbon-month.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--text);
+  font-weight: 700;
+}
+.month-ribbon-bar {
+  background: var(--border-control);
+  border-radius: 2px 2px 0 0;
+  display: block;
+  max-width: 13px;
+  min-height: 2px;
+  width: 100%;
+}
+.month-ribbon-month.is-current .month-ribbon-bar {
+  background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(135deg, var(--chart-1) 0 2px, transparent 2px 4px);
+  border: 1px solid var(--chart-1);
+}
+.month-ribbon-month.is-empty:not(.is-selected) .month-ribbon-bar {
+  background: transparent;
+  border: 1px dashed var(--border-control);
+}
+.month-ribbon-month.is-selected .month-ribbon-bar {
+  background: var(--accent);
+}
+.month-ribbon-month.is-current.is-selected .month-ribbon-bar {
+  background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(135deg, var(--chart-1) 0 2px, transparent 2px 4px);
+}
+.month-ribbon-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}
+.month-ribbon-month.is-placeholder {
+  display: block;
+  height: 38px;
+  min-width: 18px;
+  padding: 0;
+}
+
+/* A quiet page transition: a settle, not a slideshow. */
+.view-transition {
+  animation: view-in var(--motion-base) var(--ease) both;
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:root[data-motion="calm"] .view-transition {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-transition {
+    animation: none;
+  }
+}
+
+@media (max-width: 1280px) {
+  .app-topbar .header {
+    gap: 10px;
+    padding-inline: 16px;
+  }
+  .app-topbar .brand {
+    min-width: 0;
+  }
+  .app-topbar .brand-sub {
+    display: none;
+  }
+  .month-ribbon {
+    display: none;
+  }
+  .app-topbar .month-display {
+    min-width: 120px;
+  }
+  .app-topbar .header-actions {
+    gap: 5px;
+  }
+  .app-topbar .palette-trigger kbd {
+    display: none;
+  }
+}
+
 .header-actions {
   gap: 7px;
 }
@@ -494,9 +638,54 @@
   font-size: 11.5px;
 }
 
+/* With a provider linked, the header has more to say. Keep the status dot and
+   Sync now, but let the full connection age recede to the tooltip and screen
+   readers so the month ribbon can stay. */
+@media (max-width: 1700px) {
+  .sync-state {
+    align-items: center;
+    display: inline-flex;
+    height: 28px;
+    justify-content: center;
+    max-width: 28px;
+    padding: 0;
+    width: 28px;
+  }
+
+  .sync-state .sync-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 .header-actions .btn {
   border-radius: 999px;
   min-height: 32px;
+}
+
+.palette-trigger {
+  gap: 6px;
+  padding-inline: 9px 8px;
+}
+
+.palette-trigger svg {
+  height: 14px;
+  width: 14px;
+}
+
+.palette-trigger kbd {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 4px;
 }
 
 /* ---------- Top-bar layout ---------- */
@@ -664,7 +853,7 @@
   padding: 4px 9px;
   background: transparent;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .empty-state {
@@ -838,7 +1027,7 @@
   gap: 6px;
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.13em;
   line-height: 1.4;
@@ -875,7 +1064,7 @@
 
 .header-context-kicker {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;

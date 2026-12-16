@@ -4,7 +4,10 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { AppShell } from "./AppShell";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VaultGate } from "../features/vault/VaultGate";
-import { OnboardingWizard } from "../features/onboarding/OnboardingWizard";
+import {
+  OnboardingWizard,
+  type OnboardingDestination,
+} from "../features/onboarding/OnboardingWizard";
 import {
   command,
   usingMockBridge,
@@ -46,6 +49,8 @@ export function App() {
   const [boot, setBoot] = useState<Boot>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
   const [sessionNonce, setSessionNonce] = useState(0);
+  // Set only by onboarding when the chosen path should open a Settings area.
+  const [entryTarget, setEntryTarget] = useState<OnboardingDestination>("overview");
   // Theme ids are not sensitive. The last one is persisted separately so the
   // opening and locked screens keep the same visual language after relaunch.
   const [rememberedThemeId, setRememberedThemeId] = useState(
@@ -172,6 +177,16 @@ export function App() {
     );
   }, []);
 
+  const handleOnboardingFinished = useCallback(
+    (settings: Settings, destination: OnboardingDestination) => {
+      handleSettingsChanged(settings);
+      setEntryTarget(destination);
+    },
+    [handleSettingsChanged],
+  );
+
+  const handleEntryTargetConsumed = useCallback(() => setEntryTarget("overview"), []);
+
   const handleTheme = useCallback(
     async (next: Settings["theme"]) => {
       if (boot.kind !== "ready" || !boot.vault.unlocked) {
@@ -280,7 +295,8 @@ export function App() {
         mode={mode}
         settings={boot.vault.settings}
         onSettingsChanged={handleSettingsChanged}
-        onFinished={handleSettingsChanged}
+        onFinished={handleOnboardingFinished}
+        onOpenDemo={handleDemoOpen}
       />
     );
   }
@@ -303,6 +319,8 @@ export function App() {
         onVaultChanged={handleOpened}
         themeControl={<ThemeToggle theme={themePreference} onChange={handleTheme} />}
         sessionNonce={sessionNonce}
+        entryTarget={entryTarget}
+        onEntryTargetConsumed={handleEntryTargetConsumed}
       />
     </ErrorBoundary>
   );

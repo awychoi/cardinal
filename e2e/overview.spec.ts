@@ -177,7 +177,7 @@ test.describe("customizable overview (browser mock)", () => {
   test("moves cards by snapping, resizes from the corner, and keeps the layout through themes and lock", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await expect(page.getByRole("heading", { name: "Summary" })).toBeVisible();
 
     await page.getByRole("button", { name: "Edit layout" }).click();
@@ -257,7 +257,7 @@ test.describe("customizable overview (browser mock)", () => {
   test("drags cards with grid snapping, resizes from another corner, and restores defaults", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Edit layout" }).click();
     const steps = await gridSteps(page);
 
@@ -335,7 +335,7 @@ test.describe("customizable overview (browser mock)", () => {
   test("confirms layout reset, shows visible results, and undoes removals and resets", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Edit layout" }).click();
     await page.getByRole("button", { name: "Add Top categories card" }).click();
     await expect(page.locator(".overview-edit-status")).toHaveText("Added Top categories card.");
@@ -370,7 +370,7 @@ test.describe("customizable overview (browser mock)", () => {
   });
 
   test("treats keyboard moves as one transaction and announces blocked steps", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Edit layout" }).click();
     await expect(page.locator(".overview-edit-panel")).toBeFocused();
     const positions = async () =>
@@ -412,7 +412,7 @@ test.describe("customizable overview (browser mock)", () => {
   });
 
   test("adds every optional card without scrolling the edit controls away", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Edit layout" }).click();
     await expect(page.locator(".overview-edit-panel")).toBeFocused();
     const startScroll = await page.evaluate(() => Math.round(window.scrollY));
@@ -443,7 +443,7 @@ test.describe("customizable overview (browser mock)", () => {
   test("keeps the snapped target under the pointer while the page scrolls under a drag", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Edit layout" }).click();
     await expect(page.locator(".overview-edit-panel")).toBeFocused();
     const handle = page.getByRole("button", { name: /^Move Summary\./ });
@@ -496,7 +496,7 @@ test.describe("customizable overview (browser mock)", () => {
   });
 
   test("collapses an expanded card in view mode without leaving a hole", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     const monthTotals = page.locator("[data-card-kind='month-totals']");
     await expect(monthTotals).toHaveAttribute("data-card-y", "20");
     const expand = page.getByRole("button", { name: "Expand Credit utilization" });
@@ -521,7 +521,7 @@ test.describe("customizable overview (browser mock)", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     const monthTotals = page.locator("[data-card-kind='month-totals']");
     const positions = async () =>
       page.evaluate(() =>
@@ -576,7 +576,7 @@ test.describe("customizable overview (browser mock)", () => {
 
   test("restores the collapsed layout at 1100 Arcade after a view switch", async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 760 });
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await openSettingsSection(page, "Appearance");
     await page.locator(".theme-card", { hasText: "Arcade" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-skin", "arcade");
@@ -595,7 +595,7 @@ test.describe("customizable overview (browser mock)", () => {
   test("returns to a saved gap and preserves edits made while a card is expanded", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     const monthTotals = page.locator("[data-card-kind='month-totals']");
 
     await page.getByRole("button", { name: "Edit layout" }).click();
@@ -637,7 +637,7 @@ test.describe("customizable overview (browser mock)", () => {
       ["Ledger", "Dark"],
     ] as const;
     for (const [themeName, mode] of combinations) {
-      await openUnlocked(page);
+      await openUnlocked(page, { layout: "full" });
       await chooseThemeAndMode(page, themeName, mode);
       for (const [columns, rows] of [
         [4, 3],
@@ -656,7 +656,7 @@ test.describe("customizable overview (browser mock)", () => {
     await page.setViewportSize({ width: 1100, height: 760 });
     await injectLongTotalPurchase(page);
     for (const mode of ["Light", "Dark"] as const) {
-      await openUnlocked(page);
+      await openUnlocked(page, { layout: "full" });
       await chooseThemeAndMode(page, "Ledger", mode);
       await setCompositionSize(page, 4, 3);
       await expectRingTotalInsideHole(page);
@@ -665,7 +665,7 @@ test.describe("customizable overview (browser mock)", () => {
 
   test("shows every Month totals label in full at 7x4", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await openSettingsSection(page, "Appearance");
     await page.locator(".theme-card", { hasText: "Arcade" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-skin", "arcade");

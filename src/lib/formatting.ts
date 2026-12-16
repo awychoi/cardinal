@@ -50,6 +50,12 @@ export function monthLabel(month: string): string {
   });
 }
 
+/** Just the month name, for close actions like "Close October". */
+export function monthName(month: string): string {
+  const [year, value] = month.split("-").map(Number);
+  return new Date(year, value - 1, 1).toLocaleDateString(undefined, { month: "long" });
+}
+
 /** Short month for dense chart axes; the year is in the chart caption. */
 export function monthShortLabel(month: string): string {
   const [year, value] = month.split("-").map(Number);

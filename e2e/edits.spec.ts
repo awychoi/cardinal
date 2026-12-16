@@ -152,7 +152,7 @@ test.describe("edits, rules, metadata, and CSV workflow (browser mock)", () => {
     await limit.fill("1,234.56");
     await page.getByRole("button", { name: "Add account", exact: true }).click();
     await expect(
-      page.getByText(/Account added\. Card balances come from a linked bank connection/),
+      page.getByText(/Account added\. Add a current balance now or later/),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Add account manually" }).click();

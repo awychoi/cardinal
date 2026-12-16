@@ -38,6 +38,7 @@ import {
   type PlaidStatus,
   type Settings,
   type SettingsPatch,
+  type StoredOverviewLayout,
   type VaultState,
 } from "../lib/bridge/contract";
 
@@ -48,6 +49,22 @@ import {
  * the mock cannot ship. The fixed cipher strings identify it as a mock.
  */
 const params = new URLSearchParams(window.location.search);
+
+/** The full older arrangement, available to browser tests via ?mockLayout=full. */
+const MOCK_FULL_LAYOUT: StoredOverviewLayout = {
+  version: 2,
+  cards: [
+    { kind: "net-position", x: 0, y: 0, width: 7, height: 7, collapsed: false },
+    { kind: "summary", x: 7, y: 0, width: 5, height: 7, collapsed: false },
+    { kind: "accounts", x: 0, y: 7, width: 7, height: 7, collapsed: false },
+    { kind: "upcoming", x: 7, y: 7, width: 5, height: 7, collapsed: false },
+    { kind: "composition", x: 0, y: 14, width: 5, height: 5, collapsed: false },
+    { kind: "trend", x: 5, y: 14, width: 7, height: 5, collapsed: false },
+    { kind: "attention", x: 0, y: 19, width: 5, height: 6, collapsed: true },
+    { kind: "utilization", x: 5, y: 19, width: 7, height: 6, collapsed: true },
+    { kind: "month-totals", x: 0, y: 20, width: 12, height: 4, collapsed: true },
+  ],
+};
 
 function initialState() {
   const empty = params.get("mockVault") === "empty";
@@ -117,7 +134,7 @@ const defaultSettings: Settings = {
   lastBackupAt: null,
   lastBackupStatus: null,
   dismissedNotices: [],
-  overviewLayout: null,
+  overviewLayout: params.get("mockLayout") === "full" ? structuredClone(MOCK_FULL_LAYOUT) : null,
   closedMonths: [],
 };
 

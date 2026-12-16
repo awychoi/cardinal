@@ -374,7 +374,7 @@ export function SettingsView({
                 <div>
                   <div className="setting-label">Mode</div>
                   <p className="fine-print">
-                    Follow the system or pin light or dark. Every theme provides both modes.
+                    Follow the system or pin light or dark. Every edition provides both modes.
                   </p>
                 </div>
                 <div className="mode-seg" role="group" aria-label="Appearance mode">
@@ -396,7 +396,7 @@ export function SettingsView({
                   <div className="setting-label">Navigation</div>
                   <p className="fine-print">
                     Use a left sidebar or a tab strip under the toolbar. The layout is independent
-                    of the theme, so any theme can use either.
+                    of the edition, so any edition can use either.
                   </p>
                 </div>
                 <div className="mode-seg" role="group" aria-label="Navigation layout">

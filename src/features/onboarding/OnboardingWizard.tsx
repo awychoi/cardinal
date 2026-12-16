@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  BridgeError,
-  command,
-  isDepositoryAccount,
-  type AccountPayload,
-  type PlaidEnvironment,
-  type PlaidStatus,
-  type Settings,
-} from "../../lib/bridge";
+import { BridgeError, command, type AccountPayload, type Settings } from "../../lib/bridge";
 import { friendlyError } from "../../lib/bridge/errors";
 import {
   detectTimeZone,
@@ -16,22 +8,42 @@ import {
   timeZoneSummary,
 } from "../../lib/timezone";
 import { AccountForm } from "../accounts/AccountForm";
+import { ImportExportPanel } from "../settings/ImportExportPanel";
 import { BrandLogo } from "../../components/BrandLogo";
 import { Button } from "../../components/Button";
 import { TimezoneSelect } from "../../components/TimezoneSelect";
 import type { ThemeMode } from "../../theme/schema";
 
-type Step = "connect" | "account" | "timezone" | "finish";
+type Step = "start" | "account" | "import" | "timezone" | "finish";
+type Intent = "manual" | "import" | "bank" | null;
 
-const STEPS: { id: Step; label: string; optional?: boolean }[] = [
-  { id: "connect", label: "Bank connection" },
-  { id: "account", label: "Manual account", optional: true },
+export type OnboardingDestination = "overview" | "import" | "connect";
+
+const BASE_STEPS: { id: Step; label: string; optional?: boolean }[] = [
+  { id: "start", label: "Start" },
   { id: "timezone", label: "Timezone" },
   { id: "finish", label: "Ready" },
 ];
 
-function environmentLabel(environment: PlaidEnvironment): string {
-  return environment === "production" ? "Trial / Production" : "Sandbox";
+function stepsFor(intent: Intent): { id: Step; label: string; optional?: boolean }[] {
+  if (intent === "manual") {
+    return [
+      { id: "start", label: "Start" },
+      { id: "account", label: "Manual account", optional: true },
+      { id: "timezone", label: "Timezone" },
+      { id: "finish", label: "Ready" },
+    ];
+  }
+  if (intent === "import") {
+    return [
+      { id: "start", label: "Start" },
+      { id: "account", label: "Account" },
+      { id: "import", label: "Import", optional: true },
+      { id: "timezone", label: "Timezone" },
+      { id: "finish", label: "Ready" },
+    ];
+  }
+  return BASE_STEPS;
 }
 
 export function OnboardingWizard({
@@ -39,22 +51,21 @@ export function OnboardingWizard({
   settings,
   onSettingsChanged,
   onFinished,
+  onOpenDemo,
 }: {
   mode: ThemeMode;
   settings: Settings;
   onSettingsChanged: (settings: Settings) => void;
-  onFinished: (settings: Settings) => void;
+  onFinished: (settings: Settings, destination: OnboardingDestination) => void;
+  onOpenDemo?: () => Promise<void>;
 }) {
-  const [step, setStep] = useState<Step>("connect");
+  const [step, setStep] = useState<Step>("start");
+  const [intent, setIntent] = useState<Intent>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [accountName, setAccountName] = useState<string | null>(null);
-  const [addedManualCard, setAddedManualCard] = useState(false);
-  const [plaid, setPlaid] = useState<PlaidStatus | null>(null);
-  const [plaidLoading, setPlaidLoading] = useState(true);
-  const [plaidError, setPlaidError] = useState<string | null>(null);
-  const [environment, setEnvironment] = useState<PlaidEnvironment>("sandbox");
+  const [importCompleted, setImportCompleted] = useState(false);
   const detected = useMemo(() => detectTimeZone(), []);
   const [timezone, setTimezone] = useState(() =>
     settings.timezone && settings.timezone !== FALLBACK_TIMEZONE
@@ -62,26 +73,12 @@ export function OnboardingWizard({
       : detected.zone,
   );
 
+  const steps = useMemo(() => stepsFor(intent), [intent]);
+  const stepIndex = steps.findIndex((item) => item.id === step);
+
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const result = await command("plaid_status", {});
-        if (cancelled) return;
-        setPlaid(result.plaid);
-        if (!result.plaid.sandbox.configured && result.plaid.production.configured) {
-          setEnvironment("production");
-        }
-      } catch (caught) {
-        if (!cancelled) setPlaidError(friendlyError(caught));
-      } finally {
-        if (!cancelled) setPlaidLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!steps.some((item) => item.id === step)) setStep("start");
+  }, [steps, step]);
 
   function go(next: Step) {
     setStep(next);
@@ -89,25 +86,12 @@ export function OnboardingWizard({
     setNotice(null);
   }
 
-  async function saveCredentials() {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await command("plaid_setup", { environment });
-      setPlaid(result.plaid);
-      setNotice(
-        `${environmentLabel(environment)} credentials saved to the macOS Keychain. This window never received them.`,
-      );
-    } catch (caught) {
-      if ((caught as { code?: string }).code === "cancelled") {
-        setNotice("Credential setup cancelled. Nothing was saved.");
-      } else {
-        setError(friendlyError(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
+  function choose(next: Exclude<Intent, null>) {
+    setIntent(next);
+    setAccountName(null);
+    setImportCompleted(false);
+    if (next === "bank") go("timezone");
+    else go("account");
   }
 
   async function addAccount(payload: AccountPayload) {
@@ -116,9 +100,8 @@ export function OnboardingWizard({
     try {
       const account = await command("account_create", payload);
       setAccountName(account.displayName);
-      setAddedManualCard(!isDepositoryAccount(payload.accountType));
-      setStep("timezone");
       setNotice(null);
+      go(intent === "import" ? "import" : "timezone");
     } catch (caught) {
       if (caught instanceof BridgeError && caught.code === "invalid_input") throw caught;
       setError(friendlyError(caught));
@@ -147,7 +130,13 @@ export function OnboardingWizard({
     setError(null);
     try {
       const result = await command("settings_update", { timezone, onboardingCompleted: true });
-      onFinished(result.settings);
+      const destination: OnboardingDestination =
+        intent === "bank"
+          ? "connect"
+          : intent === "import" && !importCompleted
+            ? "import"
+            : "overview";
+      onFinished(result.settings, destination);
     } catch (caught) {
       setError(friendlyError(caught));
     } finally {
@@ -155,22 +144,30 @@ export function OnboardingWizard({
     }
   }
 
-  const stepIndex = STEPS.findIndex((item) => item.id === step);
-  const environmentStatus = plaid?.[environment] ?? null;
-  const configured = environmentStatus?.configured ?? false;
-  const configuredEnvironments: PlaidEnvironment[] = plaid
-    ? (["sandbox", "production"] as const).filter((value) => plaid[value].configured)
-    : [];
-  const currentLabel = environmentLabel(environment);
-  const bankSummary =
-    configuredEnvironments.length === 0
-      ? "Not configured yet"
-      : `${configuredEnvironments.map(environmentLabel).join(" + ")} credentials (Keychain)`;
+  async function openDemo() {
+    if (!onOpenDemo) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onOpenDemo();
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const timezonePreview = formatTimeZonePreview(timezone);
+  const destinationSummary =
+    intent === "bank"
+      ? "Bank connections in Settings"
+      : intent === "import" && !importCompleted
+        ? "CSV import in Settings"
+        : "Overview";
 
   return (
     <main className="wizard" id="wizard-main" tabIndex={-1} aria-labelledby="wizard-title">
-      <div className="wizard-card">
+      <div className={`wizard-card${step === "import" ? " wizard-card-wide" : ""}`}>
         <header className="wizard-header">
           <div className="vault-brand">
             <BrandLogo mode={mode} />
@@ -186,7 +183,7 @@ export function OnboardingWizard({
         </header>
 
         <ol className="wizard-steps" aria-label="Setup progress">
-          {STEPS.map((item, index) => (
+          {steps.map((item, index) => (
             <li
               key={item.id}
               className={`wizard-step${index === stepIndex ? " wizard-step-active" : ""}${
@@ -205,135 +202,123 @@ export function OnboardingWizard({
           ))}
         </ol>
         <p className="wizard-progress">
-          Optional steps can be skipped. You can change all of this later in Settings.
+          You can change all of this later in Settings. The vault is already encrypted.
         </p>
 
-        {step === "connect" ? (
+        {step === "start" ? (
           <>
-            <h1 id="wizard-title">Connect your bank.</h1>
+            <h1 id="wizard-title">Start with what you have.</h1>
             <p className="muted">
-              Plaid can sync card and bank-account balances and transactions automatically. It is
-              optional: you can add an account by hand, import a CSV, or set up a bank after the
-              vault opens.
+              Choose how to bring your money in. Plaid sync is optional and needs your own Plaid
+              developer credentials, so it lives in Settings after the ledger opens.
             </p>
-
-            <div className="wizard-callout">
-              <strong>How your Plaid credentials are stored</strong>
-              <p>
-                A native macOS sheet asks for the Client ID and secret. They are stored only in the
-                macOS Keychain, never in the ledger or exports.
-              </p>
-            </div>
-
-            <fieldset className="restore-options" disabled={busy || plaidLoading}>
-              <legend>Plaid environment</legend>
-              <label className="restore-option">
-                <input
-                  type="radio"
-                  name="onboarding-plaid-environment"
-                  value="sandbox"
-                  checked={environment === "sandbox"}
-                  onChange={() => {
-                    setEnvironment("sandbox");
-                    setNotice(null);
-                  }}
-                />
-                <span>
-                  <strong>Sandbox</strong> — test Items only. Safe for trying the flow; no real bank
-                  data.
+            <div className="onboarding-doors" role="group" aria-label="Ways to start">
+              <section className="onboarding-door">
+                <span className="onboarding-door-index" aria-hidden="true">
+                  01
                 </span>
-              </label>
-              <label className="restore-option">
-                <input
-                  type="radio"
-                  name="onboarding-plaid-environment"
-                  value="production"
-                  checked={environment === "production"}
-                  onChange={() => {
-                    setEnvironment("production");
-                    setNotice(null);
-                  }}
-                />
-                <span>
-                  <strong>Trial / Production</strong> — real institutions and real account data.
-                  Trial limits and Plaid billing may apply.
+                <h2>Add an account manually</h2>
+                <p>
+                  Enter a card limit and what it owes now, or a bank balance. Best for a complete
+                  starting position without linking anything.
+                </p>
+                <Button
+                  variant="primary"
+                  onClick={() => choose("manual")}
+                  disabled={busy}
+                  aria-label="Add an account manually"
+                >
+                  Add an account manually
+                </Button>
+              </section>
+              <section className="onboarding-door">
+                <span className="onboarding-door-index" aria-hidden="true">
+                  02
                 </span>
-              </label>
-            </fieldset>
-
-            {environment === "production" ? (
-              <p className="inline-notice" role="note">
-                Real bank data will be imported. Plaid&apos;s free Trial includes up to 10
-                Production Items; paid products can bill while an Item exists. Only link
-                institutions you are authorized to access.
-              </p>
-            ) : null}
-
-            {plaidError ? (
-              <p className="fine-print">
-                Plaid status is unavailable ({plaidError}). You can still skip this step and
-                configure it later in Settings → Accounts → Bank connections.
-              </p>
-            ) : null}
-
-            <div className="button-row wizard-credential-row">
-              <Button
-                variant={configured ? "secondary" : "primary"}
-                onClick={() => void saveCredentials()}
-                disabled={busy || plaidLoading}
-              >
-                {busy
-                  ? "Waiting for the macOS sheet…"
-                  : configured
-                    ? `Replace ${currentLabel} credentials…`
-                    : `Add ${currentLabel} credentials…`}
-              </Button>
-              {configured ? (
-                <span className="status-pill status-ok">Stored in Keychain</span>
-              ) : null}
+                <h2>Import a statement</h2>
+                <p>
+                  Bring a CSV statement for an account you add. Cardinal maps the columns once and
+                  remembers the mapping for that account.
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={() => choose("import")}
+                  disabled={busy}
+                  aria-label="Import a statement"
+                >
+                  Import a statement
+                </Button>
+              </section>
+              <section className="onboarding-door">
+                <span className="onboarding-door-index" aria-hidden="true">
+                  03
+                </span>
+                <h2>Connect a bank</h2>
+                <p>
+                  Automatic sync through Plaid. Set it up after setup in Settings → Accounts → Bank
+                  connections; credentials stay in the macOS Keychain.
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={() => choose("bank")}
+                  disabled={busy}
+                  aria-label="Connect a bank"
+                >
+                  Connect a bank
+                </Button>
+              </section>
             </div>
-            <p className="fine-print">
-              {environmentStatus?.message ?? "Add credentials to enable linking."} Find the client
-              ID and secret in the Plaid dashboard under Developers → Keys. Credit and depository
-              accounts are imported. A linked institution is synced from Settings → Accounts → Bank
-              connections.
-            </p>
 
-            {notice ? (
-              <p className="inline-notice" role="status">
-                {notice}
-              </p>
+            {onOpenDemo ? (
+              <div className="onboarding-demo">
+                <Button variant="ghost" onClick={() => void openDemo()} disabled={busy}>
+                  Preview with demo data
+                </Button>
+                <span className="fine-print">
+                  Opens the separate synthetic ledger. Your new vault stays locked, and nothing is
+                  sent.
+                </span>
+              </div>
             ) : null}
-
-            <div className="button-row">
-              <Button variant="primary" onClick={() => go("timezone")} disabled={busy}>
-                {configured ? "Continue" : "Continue without a bank"}
-              </Button>
-              <Button variant="secondary" onClick={() => go("account")} disabled={busy}>
-                Add an account manually
-              </Button>
-            </div>
-            <p className="fine-print">
-              You can also skip any of this now and do it later in Settings → Accounts.
-            </p>
           </>
         ) : step === "account" ? (
           <>
-            <h1 id="wizard-title">Add an account manually.</h1>
+            <h1 id="wizard-title">
+              {intent === "import" ? "Add the account for this statement." : "Add an account."}
+            </h1>
             <p className="muted">
-              No bank connection is needed. Enter a card or bank account now, or skip and add it
-              later in Settings → Accounts.
-            </p>
-            <p className="fine-print">
-              Manual cards start without a current balance; card balances come from a linked bank
-              connection, and payment details don’t set them.
+              {intent === "import"
+                ? "The CSV import runs on the next step. Pick the card or bank account the statement belongs to."
+                : "Enter a card or bank account now, or skip and add it later in Settings → Accounts."}
             </p>
             <AccountForm submitLabel="Add account" busy={busy} onSubmit={addAccount} />
             <div className="button-row">
               <Button variant="ghost" onClick={() => go("timezone")} disabled={busy}>
                 Skip for now
               </Button>
-              <Button variant="ghost" onClick={() => go("connect")} disabled={busy}>
+              <Button variant="ghost" onClick={() => go("start")} disabled={busy}>
+                Back
+              </Button>
+            </div>
+          </>
+        ) : step === "import" ? (
+          <>
+            <h1 id="wizard-title">Import a statement.</h1>
+            <p className="muted">
+              Imported CSV files stay local. The mapping is remembered for this account on the next
+              import.
+            </p>
+            {accountName ? (
+              <p className="inline-notice" role="status">
+                Account added: <strong>{accountName}</strong>. Choose its CSV file below.
+              </p>
+            ) : null}
+            <ImportExportPanel onChanged={() => setImportCompleted(true)} />
+            <div className="button-row">
+              <Button variant="primary" onClick={() => go("timezone")} disabled={busy}>
+                Continue
+              </Button>
+              <Button variant="ghost" onClick={() => go("account")} disabled={busy}>
                 Back
               </Button>
             </div>
@@ -342,15 +327,12 @@ export function OnboardingWizard({
           <>
             <h1 id="wizard-title">Set your reporting timezone.</h1>
             <p className="muted">
-              Calendar months are evaluated in this timezone. We detected it from this Mac — change
-              it if your statements are based somewhere else.
+              Calendar months are evaluated in this timezone. Change it if your statements are based
+              somewhere else.
             </p>
             {accountName ? (
               <p className="inline-notice" role="status">
                 Added {accountName}. You can add more accounts in Settings → Accounts.
-                {addedManualCard
-                  ? " Card balances come from a linked bank connection, so this manual card has no current balance yet; payment details don’t set it."
-                  : ""}
               </p>
             ) : null}
 
@@ -373,8 +355,8 @@ export function OnboardingWizard({
                 </>
               ) : (
                 <>
-                  We could not detect this Mac&apos;s timezone, so we selected{" "}
-                  <strong>{timeZoneSummary(FALLBACK_TIMEZONE)}</strong> by default.{" "}
+                  Could not detect this Mac&apos;s timezone, so{" "}
+                  <strong>{timeZoneSummary(FALLBACK_TIMEZONE)}</strong> is selected.{" "}
                 </>
               )}
               You can change this later in Settings → Lock &amp; idle.
@@ -394,7 +376,7 @@ export function OnboardingWizard({
               <Button variant="primary" onClick={() => void saveTimezone()} disabled={busy}>
                 {busy ? "Saving…" : "Continue"}
               </Button>
-              <Button variant="ghost" onClick={() => go("account")} disabled={busy}>
+              <Button variant="ghost" onClick={() => go("start")} disabled={busy}>
                 Back
               </Button>
             </div>
@@ -409,12 +391,24 @@ export function OnboardingWizard({
                 <dd>Never stored · native sheet only</dd>
               </div>
               <div>
-                <dt>Bank connection</dt>
-                <dd>{bankSummary}</dd>
-              </div>
-              <div>
                 <dt>Accounts</dt>
                 <dd>{accountName ?? "None yet"}</dd>
+              </div>
+              <div>
+                <dt>Statement import</dt>
+                <dd>
+                  {intent === "import"
+                    ? importCompleted
+                      ? "Imported"
+                      : "Opens after setup"
+                    : "Not started"}
+                </dd>
+              </div>
+              <div>
+                <dt>Bank connection</dt>
+                <dd>
+                  {intent === "bank" ? "Opens in Settings after setup" : "Optional, set up later"}
+                </dd>
               </div>
               <div>
                 <dt>Timezone</dt>
@@ -423,27 +417,21 @@ export function OnboardingWizard({
             </dl>
 
             <div className="wizard-callout">
-              <strong>Where to finish setting up</strong>
+              <strong>Where this lands</strong>
+              <p>After finishing, Cardinal opens {destinationSummary}.</p>
               <ul className="wizard-next-list">
                 <li>
-                  <strong>Accounts, payment details, and CSV import</strong> — Settings → Accounts
+                  <strong>CSV import and account mapping</strong> — Settings → Accounts → CSV import
                 </li>
                 <li>
-                  <strong>Bank connections and sync</strong> — Settings → Accounts → Bank
-                  connections
+                  <strong>Bank connections and Plaid credentials</strong> — Settings → Accounts →
+                  Bank connections
                 </li>
                 <li>
-                  <strong>Timezone and idle lock</strong> — Settings → Lock &amp; idle
+                  <strong>Themes, timezone, and idle lock</strong> — Settings
                 </li>
               </ul>
             </div>
-
-            {configuredEnvironments.length > 0 ? (
-              <p className="fine-print">
-                Credentials are stored, but no bank is linked yet. Link one in Settings → Accounts →
-                Bank connections.
-              </p>
-            ) : null}
 
             <div className="button-row">
               <Button variant="primary" onClick={() => void finish()} disabled={busy}>
@@ -459,6 +447,11 @@ export function OnboardingWizard({
         {error ? (
           <p className="inline-error" role="alert">
             {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p className="inline-notice" role="status">
+            {notice}
           </p>
         ) : null}
         <p className="fine-print">

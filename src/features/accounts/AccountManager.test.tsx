@@ -50,7 +50,7 @@ describe("AccountManager", () => {
     expect(screen.queryByRole("heading", { name: "Add an account" })).not.toBeInTheDocument();
   });
 
-  it("discloses manual card balance limits in the success message and labels the source", async () => {
+  it("explains a missing card balance and labels the source as manual", async () => {
     const user = userEvent.setup();
     render(<AccountManager />);
     await screen.findByRole("heading", { name: "All accounts" });
@@ -63,13 +63,10 @@ describe("AccountManager", () => {
     await user.click(screen.getByRole("button", { name: "Add account" }));
 
     expect(
-      await screen.findByText(
-        /Account added\. Card balances come from a linked bank connection/,
-        undefined,
-        { timeout: 3000 },
-      ),
+      await screen.findByText(/Account added\. Add a current balance now or later/, undefined, {
+        timeout: 3000,
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/payment details don’t set it/)).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Your accounts" });
     expect(table).toHaveTextContent("Manual Card");
     expect(table).toHaveTextContent("Manual");

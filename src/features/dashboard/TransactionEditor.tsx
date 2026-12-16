@@ -27,6 +27,14 @@ export function TransactionEditor({
   const [typeCorrection, setTypeCorrection] = useState("");
   const [excluded, setExcluded] = useState(false);
   const [notes, setNotes] = useState("");
+  const [ruleOpen, setRuleOpen] = useState(false);
+  const [ruleMatch, setRuleMatch] = useState("");
+  const [ruleCanonical, setRuleCanonical] = useState("");
+  const [ruleCategory, setRuleCategory] = useState("");
+  const [rulePreview, setRulePreview] = useState<number | null>(null);
+  const [rulePreviewError, setRulePreviewError] = useState<string | null>(null);
+  const [rulePreviewLoading, setRulePreviewLoading] = useState(false);
+  const [ruleBusy, setRuleBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -39,6 +47,9 @@ export function TransactionEditor({
     setError(null);
     setMessage(null);
     setEditing(false);
+    setRuleOpen(false);
+    setRulePreview(null);
+    setRulePreviewError(null);
     (async () => {
       try {
         const value = await command("transaction_detail", { id: row.id });
@@ -57,6 +68,47 @@ export function TransactionEditor({
       cancelled = true;
     };
   }, [row.id]);
+
+  useEffect(() => {
+    if (!ruleOpen) return;
+    const matchText = ruleMatch.trim();
+    const canonicalMerchant = ruleCanonical.trim();
+    if (!matchText || !canonicalMerchant) {
+      setRulePreview(null);
+      setRulePreviewError(null);
+      setRulePreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRulePreviewLoading(true);
+    setRulePreviewError(null);
+    const timer = window.setTimeout(() => {
+      (async () => {
+        try {
+          const result = await command("merchant_rule_preview", {
+            matchType: "contains",
+            matchText,
+            canonicalMerchant,
+            category: ruleCategory.trim() ? ruleCategory.trim() : null,
+            priority: 100,
+            enabled: true,
+          });
+          if (!cancelled) setRulePreview(result.matchedCount);
+        } catch (caught) {
+          if (!cancelled) {
+            setRulePreview(null);
+            setRulePreviewError(friendlyError(caught));
+          }
+        } finally {
+          if (!cancelled) setRulePreviewLoading(false);
+        }
+      })();
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ruleOpen, ruleMatch, ruleCanonical, ruleCategory]);
 
   async function save() {
     setBusy(true);
@@ -110,6 +162,52 @@ export function TransactionEditor({
       setError(friendlyError(caught));
     } finally {
       setBusy(false);
+    }
+  }
+
+  function openRuleForm() {
+    if (!detail) return;
+    const match = detail.merchant || detail.rawDescription;
+    setRuleMatch(match.slice(0, 120));
+    setRuleCanonical((detail.merchantAlias || detail.merchant).slice(0, 120));
+    setRuleCategory((detail.category ?? detail.sourceCategory ?? "").slice(0, 80));
+    setRulePreview(null);
+    setRulePreviewError(null);
+    setRuleOpen(true);
+  }
+
+  async function saveRule() {
+    const matchText = ruleMatch.trim();
+    const canonicalMerchant = ruleCanonical.trim();
+    if (!matchText || !canonicalMerchant) {
+      setRulePreviewError("Enter match text and a merchant name first.");
+      return;
+    }
+    setRuleBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("merchant_rule_create", {
+        matchType: "contains",
+        matchText,
+        canonicalMerchant,
+        category: ruleCategory.trim() ? ruleCategory.trim() : null,
+        priority: 100,
+        enabled: true,
+      });
+      setRuleOpen(false);
+      setMessage("Rule saved. Matching transactions now use it.");
+      onSaved();
+      try {
+        const refreshed = await command("transaction_detail", { id: row.id });
+        setDetail(refreshed);
+      } catch {
+        // The ledger refresh still shows the rule's effect on the next visit.
+      }
+    } catch (caught) {
+      setRulePreviewError(friendlyError(caught));
+    } finally {
+      setRuleBusy(false);
     }
   }
 
@@ -275,7 +373,13 @@ export function TransactionEditor({
             </div>
           ) : (
             <div className="button-row">
-              <Button variant="secondary" onClick={() => setEditing(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setRuleOpen(false);
+                  setEditing(true);
+                }}
+              >
                 Edit transaction…
               </Button>
               <Button variant="ghost" onClick={clearEdits} disabled={busy || !detail.editedAt}>
@@ -283,6 +387,80 @@ export function TransactionEditor({
               </Button>
             </div>
           )}
+
+          {!readOnly && !editing && !ruleOpen ? (
+            <div className="rule-capture">
+              <p className="fine-print">
+                Stop fixing the same merchant every month. Rules update existing matches and future
+                imports; one-off edits still take precedence.
+              </p>
+              <Button variant="ghost" className="btn-small" onClick={openRuleForm}>
+                Always categorize this merchant…
+              </Button>
+            </div>
+          ) : null}
+
+          {!readOnly && !editing && ruleOpen ? (
+            <div className="edit-form rule-capture">
+              <p className="field-label">Always categorize this merchant</p>
+              <label>
+                <span className="field-label">Match text</span>
+                <input
+                  value={ruleMatch}
+                  onChange={(event) => setRuleMatch(event.target.value)}
+                  maxLength={120}
+                  aria-label="Rule match text"
+                />
+              </label>
+              <label>
+                <span className="field-label">Show merchant as</span>
+                <input
+                  value={ruleCanonical}
+                  onChange={(event) => setRuleCanonical(event.target.value)}
+                  maxLength={120}
+                  aria-label="Rule merchant name"
+                />
+              </label>
+              <label>
+                <span className="field-label">Category (optional)</span>
+                <input
+                  value={ruleCategory}
+                  onChange={(event) => setRuleCategory(event.target.value)}
+                  maxLength={80}
+                  aria-label="Rule category"
+                />
+              </label>
+              <p
+                className={`fine-print rule-preview${
+                  rulePreviewError ? " rule-preview-error" : ""
+                }`}
+                role="status"
+              >
+                {rulePreviewLoading
+                  ? "Checking matching transactions…"
+                  : rulePreviewError
+                    ? rulePreviewError
+                    : rulePreview !== null
+                      ? `Matches ${rulePreview} transaction${rulePreview === 1 ? "" : "s"} today.`
+                      : "Enter a match and a merchant name to preview."}
+              </p>
+              <div className="button-row">
+                <Button variant="primary" onClick={() => void saveRule()} disabled={ruleBusy}>
+                  {ruleBusy ? "Saving…" : "Save rule"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setRuleOpen(false);
+                    setRulePreviewError(null);
+                  }}
+                  disabled={ruleBusy}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           <p className="fine-print">Raw description:</p>
           <p className="raw-description">{detail.rawDescription}</p>

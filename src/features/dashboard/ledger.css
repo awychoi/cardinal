@@ -44,7 +44,7 @@
 
 .filter-field {
   gap: 3px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -75,7 +75,7 @@
 
 .ledger-meta {
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   margin: 1px 0 2px;
 }
 
@@ -91,7 +91,7 @@
 
 .ledger-meta strong.amount {
   color: var(--text);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .table-wrap {
@@ -107,7 +107,7 @@
   background: var(--surface);
   border-bottom-color: var(--border-strong);
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   padding: 9px 12px;
@@ -188,18 +188,18 @@
 }
 
 .ledger-day-date {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ledger-day-subtotal {
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .merchant-monogram {
   background: var(--accent-soft);
   border-radius: 8px;
   color: var(--accent-ink);
-  font-size: 8.5px;
+  font-size: 11px;
   height: 24px;
   width: 24px;
 }
@@ -233,19 +233,19 @@
 .ledger-account-sub {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 11px;
 }
 
 .category-chip {
   background: var(--surface-2);
   border: 0;
   color: var(--text-2);
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 2px 8px;
 }
 
 .ledger-status {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .amount,
@@ -276,11 +276,35 @@
   border-color: var(--border);
 }
 
+.rule-capture {
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 7px;
+  margin-top: 2px;
+  padding-top: 10px;
+}
+
+.rule-capture > .fine-print {
+  margin: 0;
+}
+
+.rule-capture > .btn {
+  justify-self: start;
+}
+
+.rule-preview {
+  margin: 0;
+}
+
+.rule-preview-error {
+  color: var(--danger);
+}
+
 .pagination {
   align-items: center;
   border-top: 1px dashed var(--border);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   gap: 10px;
   padding-top: 12px;
 }

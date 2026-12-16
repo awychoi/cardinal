@@ -37,6 +37,7 @@ test.describe("backup and recovery UI (browser mock)", () => {
     await expect(
       page.getByRole("heading", { name: /Your encrypted ledger is locked/ }),
     ).toBeVisible();
+    await page.locator("summary").filter({ hasText: "Backup & recovery" }).click();
     await page.getByRole("button", { name: "Back up now" }).click();
     await expect(page.getByText(/Encrypted backup created/).first()).toBeVisible();
     await expect(
@@ -47,6 +48,7 @@ test.describe("backup and recovery UI (browser mock)", () => {
   test("a fresh install can restore a backup from the locked gate", async ({ page }) => {
     await page.goto("/?mockVault=empty");
     await expect(page.getByRole("heading", { name: /Create your encrypted ledger/ })).toBeVisible();
+    await page.locator("summary").filter({ hasText: "Restore from a backup" }).click();
     await page.getByRole("button", { name: "Restore from backup…" }).click();
     await expect(page.getByText(/fresh install/i).first()).toBeVisible();
     await expect(page.getByLabel("Type replace to confirm")).toHaveCount(0);
@@ -85,7 +87,7 @@ test.describe("backup and recovery UI (browser mock)", () => {
 test.describe("sync status UI (browser mock)", () => {
   test("shows the provider-free state and disables manual sync", async ({ page }) => {
     await openUnlocked(page);
-    await expect(page.getByText(/No provider connected/).first()).toBeVisible();
+    await expect(page.getByText(/No provider connected/)).toHaveCount(0);
     await openAccountsTab(page, "Bank connections");
     await expect(page.getByRole("heading", { name: "Bank connections" })).toBeVisible();
     await expect(page.getByText(/No bank connected yet/)).toBeVisible();

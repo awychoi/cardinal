@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  defaultOverviewLayout,
   moveOverviewCardBy,
   setOverviewCardCollapsed,
   type OverviewCard,
@@ -21,6 +20,15 @@ function card(
   collapsed = false,
 ): OverviewCard {
   return { kind, x, y, width, height, collapsed };
+}
+
+/** The old full arrangement, kept here so expansion provenance has deep cards. */
+function expansionBaseline(): OverviewLayout {
+  return layoutOf([
+    card("attention", 0, 19, 5, 6, true),
+    card("utilization", 5, 19, 7, 6, true),
+    card("month-totals", 0, 20, 12, 4, true),
+  ]);
 }
 
 function position(layout: OverviewLayout, kind: OverviewCard["kind"]) {
@@ -48,7 +56,7 @@ function overlaps(layout: OverviewLayout): boolean {
 describe("overview expansion restore provenance", () => {
   it("restores only the cards an expansion displaced and returns to baseline repeatedly", () => {
     const store = createOverviewExpansionStore();
-    const baseline = defaultOverviewLayout();
+    const baseline = expansionBaseline();
     let layout = baseline;
 
     for (let round = 0; round < 4; round += 1) {
@@ -68,7 +76,7 @@ describe("overview expansion restore provenance", () => {
       ["attention", "utilization"],
     ] as const) {
       const store = createOverviewExpansionStore();
-      const baseline = defaultOverviewLayout();
+      const baseline = expansionBaseline();
       let layout = baseline;
 
       for (const kind of ["utilization", "attention"] as const) {
@@ -89,7 +97,7 @@ describe("overview expansion restore provenance", () => {
 
   it("retains a collision-blocked restoration until the blocking expansion collapses", () => {
     const store = createOverviewExpansionStore();
-    const baseline = defaultOverviewLayout();
+    const baseline = expansionBaseline();
     let layout = baseline;
     // First expansion moves Month totals 20 -> 25 and is blocked on collapse
     // while utilization is still expanded.
@@ -113,7 +121,7 @@ describe("overview expansion restore provenance", () => {
 
   it("keeps a deliberate saved gap instead of compacting on collapse", () => {
     const store = createOverviewExpansionStore();
-    const baseline = defaultOverviewLayout();
+    const baseline = expansionBaseline();
     const gapped = moveOverviewCardBy(baseline, "month-totals", 0, 1);
     expect(position(gapped, "month-totals")?.y).toBe(21);
 
@@ -175,7 +183,7 @@ describe("overview expansion restore provenance", () => {
 
   it("clears pending restorations on reset, tidy, or removal", () => {
     const store = createOverviewExpansionStore();
-    const baseline = defaultOverviewLayout();
+    const baseline = expansionBaseline();
     const expanded = setOverviewCardCollapsed(baseline, "utilization", false);
     store.recordExpansion(baseline, expanded, "utilization");
     expect(store.pendingCount()).toBe(1);

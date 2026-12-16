@@ -6,6 +6,22 @@
 
 export const MONEY_MINOR_LIMIT = 1_000_000_000_000;
 
+/** Currencies the ledger can hold. The backend validates the same set. */
+export const SUPPORTED_CURRENCIES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: "USD", label: "US dollar" },
+  { code: "EUR", label: "Euro" },
+  { code: "GBP", label: "British pound" },
+  { code: "CAD", label: "Canadian dollar" },
+  { code: "AUD", label: "Australian dollar" },
+  { code: "NZD", label: "New Zealand dollar" },
+  { code: "CHF", label: "Swiss franc" },
+  { code: "JPY", label: "Japanese yen" },
+  { code: "KRW", label: "South Korean won" },
+  { code: "BHD", label: "Bahraini dinar" },
+  { code: "KWD", label: "Kuwaiti dinar" },
+  { code: "OMR", label: "Omani rial" },
+];
+
 export type MoneyParseFailure =
   | "empty"
   | "invalid"

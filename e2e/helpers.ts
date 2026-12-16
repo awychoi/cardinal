@@ -1,12 +1,12 @@
 import { expect, type Page } from "@playwright/test";
 
-export async function openLocked(page: Page): Promise<void> {
-  await page.goto("/");
+export async function openLocked(page: Page, query = ""): Promise<void> {
+  await page.goto(`/${query}`);
   await expect(page.getByText(/Your encrypted ledger is locked/)).toBeVisible();
 }
 
-export async function openUnlocked(page: Page): Promise<void> {
-  await openLocked(page);
+export async function openUnlocked(page: Page, options: { layout?: "full" } = {}): Promise<void> {
+  await openLocked(page, options.layout === "full" ? "?mockLayout=full" : "");
   await page.getByRole("button", { name: "Unlock vault" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }

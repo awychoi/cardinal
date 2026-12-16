@@ -3,7 +3,7 @@ import { openPrimaryView, openLocked, openUnlocked } from "./helpers";
 
 test.describe("read-only dashboard (browser mock)", () => {
   test("overview leads with net position, cash, and a curated read", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     const hero = page.locator(".wealth-hero");
     await expect(hero).toContainText("Net position");
     await expect(hero).toContainText("Cash on hand");
@@ -28,7 +28,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("Summary follows the light and dark theme", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     const quick = page.locator(".quick-read");
     const lightStyle = await quick.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -46,7 +46,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("theme switch swaps ranked bars for the ring without a reload", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await expect(page.getByRole("list", { name: "Spending by category" })).toBeVisible();
     await expect(page.getByRole("img", { name: /Gross spending by category/i })).toHaveCount(0);
 
@@ -63,7 +63,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("cards show due amount kinds without inventing an amount due", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await openPrimaryView(page, "Accounts");
     await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Bank accounts" })).toBeVisible();
@@ -82,7 +82,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   test("ledger groups by day, labels page subtotals, and renders credits as credits", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Transactions", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
 
@@ -126,7 +126,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("a card click filters the ledger while keeping the month", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await openPrimaryView(page, "Accounts");
     await page.getByRole("button", { name: /Filter transactions to Freedom Unlimited/ }).click();
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
@@ -137,7 +137,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("ledger search, pending subtotal, and read-only detail panel work", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Transactions", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
     await expect(page.locator(".ledger-meta")).toContainText("EUR");
@@ -154,7 +154,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("supplier view drills down without resetting the month", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Transactions", exact: true }).click();
     await page.getByRole("button", { name: "By supplier" }).click();
     await expect(page.getByRole("heading", { name: "By supplier" })).toBeVisible();
@@ -168,7 +168,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   test("month navigation resets ledger pagination and closes transaction details", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await page.getByRole("button", { name: "Transactions", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
 
@@ -188,7 +188,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   });
 
   test("month navigation changes spending but not current balances", async ({ page }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await expect(page.locator(".month-label")).toHaveText("October 2026");
     // The ledger has nothing beyond the current month, so the forward arrow stops here.
     await expect(page.getByRole("button", { name: "Next month" })).toBeDisabled();
@@ -224,7 +224,7 @@ test.describe("read-only dashboard (browser mock)", () => {
 
   test("stays usable at 1100 x 760 without page overflow", async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 760 });
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     await expect(page.getByRole("list", { name: "Spending by category" })).toBeVisible();
     const overviewOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -272,7 +272,7 @@ test.describe("read-only dashboard (browser mock)", () => {
   test("By supplier keeps its intro, table, and footnote inside a padded surface", async ({
     page,
   }) => {
-    await openUnlocked(page);
+    await openUnlocked(page, { layout: "full" });
     for (const viewport of [
       { width: 1440, height: 900 },
       { width: 1100, height: 760 },

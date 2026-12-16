@@ -3,7 +3,7 @@ import type { ThemeMode } from "../theme/schema";
 
 /**
  * The Cardinal lockup: the cardinal/card symbol, the serif wordmark and the
- * "Local-first Card Ledger" subtext.
+ * "Local-first balance sheet" subtext.
  *
  * The wordmark is live text rather than an image so it stays crisp and
  * selectable at every size. The wrapper is exposed as a single image named
@@ -32,7 +32,7 @@ export function BrandLogo({
         <span className="brand-word">
           card<span className="brand-word-i">i</span>nal
         </span>
-        <span className="brand-sub">Local-first Card Ledger</span>
+        <span className="brand-sub">Local-first balance sheet</span>
       </span>
     </span>
   );

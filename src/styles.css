@@ -966,7 +966,7 @@ select {
   border: 1px solid var(--border-control);
   border-radius: 50%;
   display: grid;
-  font-size: 10px;
+  font-size: 11px;
   height: 20px;
   place-items: center;
   width: 20px;
@@ -1075,7 +1075,7 @@ select {
 }
 .field-required {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   margin-left: 6px;
@@ -1770,7 +1770,7 @@ h3 {
 .side-version {
   padding: 0 8px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1859,7 +1859,7 @@ h3 {
   gap: 8px;
 }
 .cf-issuer {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -1869,7 +1869,7 @@ h3 {
   margin-left: auto;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.04em;
   opacity: 0.8;
 }
@@ -1880,7 +1880,7 @@ h3 {
   padding-bottom: 6px;
 }
 .cf-label {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1899,7 +1899,7 @@ h3 {
   letter-spacing: -0.01em;
 }
 .cf-note {
-  font-size: 10px;
+  font-size: 11px;
   opacity: 0.82;
 }
 .cardface-missing .cf-label,
@@ -1922,7 +1922,7 @@ h3 {
 .cf-next {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 11.5px;
   opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1937,7 +1937,7 @@ h3 {
   border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--issuer-ink) 24%, transparent);
   background: color-mix(in srgb, var(--issuer-ink) 10%, transparent);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2000,7 +2000,7 @@ h3 {
 }
 .detail-table thead th {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2113,13 +2113,13 @@ h3 {
 .theme-card-desc {
   display: block;
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
   line-height: 1.35;
 }
 .panel code {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2270,13 +2270,13 @@ h3 {
 
 .ledger-day-date {
   font-family: var(--font-mono);
-  font-size: calc(10.5px * var(--type-scale));
+  font-size: calc(11.5px * var(--type-scale));
   letter-spacing: 0.01em;
 }
 
 .ledger-day-subtotal {
   color: var(--muted);
-  font-size: calc(10.5px * var(--type-scale));
+  font-size: calc(11.5px * var(--type-scale));
   font-variant-numeric: tabular-nums;
   font-weight: 450;
   white-space: nowrap;
@@ -2284,7 +2284,7 @@ h3 {
 
 .ledger-day-page {
   color: var(--muted);
-  font-size: calc(8px * var(--type-scale));
+  font-size: calc(10.5px * var(--type-scale));
   letter-spacing: 0.06em;
   margin-left: 6px;
   text-transform: uppercase;
@@ -2304,7 +2304,7 @@ h3 {
   color: var(--text-2);
   display: inline-flex;
   flex: none;
-  font-size: calc(8.5px * var(--type-scale));
+  font-size: calc(11px * var(--type-scale));
   font-weight: 700;
   height: 22px;
   justify-content: center;
@@ -2322,7 +2322,7 @@ h3 {
   border: var(--border-width) solid var(--border);
   border-radius: 999px;
   color: var(--muted);
-  font-size: calc(10px * var(--type-scale));
+  font-size: calc(11px * var(--type-scale));
   padding: 1px 7px;
 }
 
@@ -2414,7 +2414,7 @@ select:focus,
 
 .field-label {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -2538,7 +2538,7 @@ select:focus,
 }
 
 .theme-card-desc {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -2548,7 +2548,7 @@ select:focus,
 
 .accounts-table th {
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 7px 9px;
@@ -2647,7 +2647,7 @@ select:focus,
 .sheet-note {
   border-radius: var(--radius-control);
   background: var(--surface-2);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.45;
   padding: 9px 11px;
 }
@@ -2658,7 +2658,7 @@ select:focus,
 }
 
 .vault-maker {
-  font-size: 10px;
+  font-size: 11px;
   margin-top: 6px;
 }
 
@@ -2722,7 +2722,7 @@ select:focus,
 }
 
 .wizard-step {
-  font-size: 10.5px;
+  font-size: 11.5px;
   border-radius: 999px;
 }
 
@@ -2739,7 +2739,7 @@ select:focus,
 }
 
 .wizard-progress {
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .wizard-card h1 {
@@ -2767,7 +2767,7 @@ select:focus,
 
 .account-balance-note {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.45;
   margin: 2px 0 0;
 }
@@ -2821,4 +2821,297 @@ select:focus,
   .wealth-beam-debt {
     transition: none;
   }
+}
+
+/* ---------- Ledger cover, onboarding doors, and the close ---------- */
+
+/* A faint pencil-hatch edge, echoing the in-progress month marks in charts. */
+.vault-gate,
+.wizard {
+  isolation: isolate;
+}
+.vault-gate::before,
+.wizard::before {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 10%, transparent) 0 1px,
+    transparent 1px 12px
+  );
+  content: "";
+  inset: 0;
+  mask-image: radial-gradient(70% 60% at 50% 38%, #000 0%, transparent 72%);
+  opacity: 0.35;
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+
+.vault-more {
+  border-top: 1px dashed var(--border);
+  margin-top: 2px;
+  padding-top: 10px;
+}
+.vault-more summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  list-style: none;
+  text-transform: uppercase;
+  width: fit-content;
+}
+.vault-more summary::-webkit-details-marker {
+  display: none;
+}
+.vault-more summary::before {
+  content: "+ ";
+  font-family: var(--font-mono);
+}
+.vault-more[open] summary::before {
+  content: "− ";
+}
+.vault-more summary:hover {
+  color: var(--text);
+}
+.vault-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wizard-card-wide {
+  max-width: 980px;
+  width: min(980px, 100%);
+}
+
+.onboarding-doors {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 4px;
+}
+.onboarding-door {
+  background: var(--bg);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+}
+.onboarding-door h2 {
+  font-size: 18px;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  margin: 0;
+}
+.onboarding-door p {
+  color: var(--text-2);
+  flex: 1 1 auto;
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin: 0;
+}
+.onboarding-door .btn {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.onboarding-door-index {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.onboarding-demo {
+  align-items: center;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 4px;
+  padding-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .onboarding-doors {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Editions picker: previews painted from each theme document ---------- */
+
+.theme-picker {
+  display: grid;
+  gap: 9px;
+}
+.theme-picker-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+}
+.theme-grid {
+  grid-template-columns: repeat(auto-fit, minmax(218px, 1fr));
+}
+.theme-preview {
+  display: flex;
+  height: 142px;
+  overflow: hidden;
+}
+.theme-preview-side {
+  align-content: start;
+  display: grid;
+  gap: 6px;
+  padding: 10px 7px;
+  width: 25%;
+}
+.theme-preview-mark {
+  border-radius: 50%;
+  height: 9px;
+  margin-bottom: 4px;
+  width: 9px;
+}
+.theme-preview-navline {
+  border-radius: 2px;
+  display: block;
+  height: 2.5px;
+  opacity: 0.7;
+  width: 88%;
+}
+.theme-preview-navline-short {
+  width: 62%;
+}
+.theme-preview-body {
+  align-content: initial;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 11px;
+}
+.theme-preview-topline {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+.theme-preview-kicker {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.theme-preview-action {
+  align-items: center;
+  border-radius: 999px;
+  display: grid;
+  font-size: 11px;
+  height: 17px;
+  line-height: 1;
+  place-items: center;
+  width: 17px;
+}
+.theme-preview-title {
+  font-size: 15px;
+  line-height: 1.05;
+}
+.theme-preview-hero {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.08;
+  white-space: nowrap;
+}
+.theme-preview-caption {
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+  text-transform: uppercase;
+}
+.theme-preview-foot {
+  align-items: flex-end;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 5px;
+}
+.theme-preview-ring {
+  align-items: center;
+  border-radius: 50%;
+  display: grid;
+  height: 38px;
+  place-items: center;
+  width: 38px;
+}
+.theme-preview-ring > span {
+  border-radius: 50%;
+  height: 18px;
+  width: 18px;
+}
+.theme-preview-bars {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  max-width: 74px;
+}
+.theme-preview-bars > span {
+  border-radius: 2px;
+  display: block;
+  height: 3px;
+}
+.theme-preview-card {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 600;
+  gap: 5px;
+  height: 36px;
+  justify-content: space-between;
+  line-height: 1.1;
+  padding: 5px 6px;
+  width: 58px;
+}
+.theme-preview-card-rule {
+  background: currentColor;
+  height: 2px;
+  opacity: 0.35;
+  width: 55%;
+}
+.theme-preview-tile {
+  border: 1px solid;
+  display: grid;
+  flex: none;
+  gap: 4px;
+  height: 36px;
+  padding: 7px 6px;
+  width: 58px;
+}
+.theme-preview-tile > span {
+  border-radius: 2px;
+  display: block;
+  height: 2.5px;
+  opacity: 0.8;
+  width: 80%;
+}
+.theme-preview-tile > span:last-child {
+  width: 54%;
+}
+.theme-card {
+  border-radius: var(--radius-card);
+  padding: 10px;
+}
+.theme-card-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: var(--display-tracking);
+}
+.theme-card-desc {
+  font-size: 11px;
+  line-height: 1.4;
 }

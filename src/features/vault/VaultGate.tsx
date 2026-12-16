@@ -130,30 +130,39 @@ export function VaultGate({
               >
                 {busy === "unlock" ? "Waiting for the native sheet…" : "Unlock vault"}
               </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setError(null);
-                  setNotice(null);
-                  setRestoreOpen(true);
-                }}
-                disabled={busy !== null || restoreOpen}
-              >
-                Restore from backup…
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={backUpNow}
-                disabled={busy !== null || restoreOpen}
-              >
-                {busy === "backup" ? "Waiting for the native sheets…" : "Back up now"}
-              </Button>
             </div>
             <p className="sheet-note" role="note">
               The passphrase is requested by a native macOS sheet. This window never sees it.
             </p>
+            <details className="vault-more">
+              <summary>Backup &amp; recovery</summary>
+              <div className="vault-more-actions">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setRestoreOpen(true);
+                  }}
+                  disabled={busy !== null || restoreOpen}
+                >
+                  Restore from backup…
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={backUpNow}
+                  disabled={busy !== null || restoreOpen}
+                >
+                  {busy === "backup" ? "Waiting for the native sheets…" : "Back up now"}
+                </Button>
+              </div>
+            </details>
             <div className="vault-demo">
-              <Button variant="ghost" onClick={openDemo} disabled={busy !== null || restoreOpen}>
+              <Button
+                variant="secondary"
+                onClick={openDemo}
+                disabled={busy !== null || restoreOpen}
+              >
                 Open demo (synthetic data)
               </Button>
               <span className="fine-print">
@@ -185,24 +194,33 @@ export function VaultGate({
               >
                 {busy === "create" ? "Waiting for the native sheet…" : "Create vault…"}
               </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setError(null);
-                  setNotice(null);
-                  setRestoreOpen(true);
-                }}
-                disabled={busy !== null || restoreOpen}
-              >
-                Restore from backup…
-              </Button>
             </div>
             <p className="sheet-note" role="note">
               You will enter the passphrase twice in a native sheet. Losing it makes the ledger
               permanently unreadable.
             </p>
+            <details className="vault-more">
+              <summary>Restore from a backup</summary>
+              <div className="vault-more-actions">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setRestoreOpen(true);
+                  }}
+                  disabled={busy !== null || restoreOpen}
+                >
+                  Restore from backup…
+                </Button>
+              </div>
+            </details>
             <div className="vault-demo">
-              <Button variant="ghost" onClick={openDemo} disabled={busy !== null || restoreOpen}>
+              <Button
+                variant="secondary"
+                onClick={openDemo}
+                disabled={busy !== null || restoreOpen}
+              >
                 Open demo (synthetic data)
               </Button>
               <span className="fine-print">No passphrase needed. Synthetic data only.</span>

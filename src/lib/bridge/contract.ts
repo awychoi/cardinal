@@ -690,6 +690,20 @@ export const zMerchantRulePreview = z
   })
   .strict();
 
+export const zCategoryCount = z
+  .object({
+    name: z.string().min(1).max(80),
+    count: z.number().int().min(0),
+  })
+  .strict();
+
+export const zCategoryMergeInput = z
+  .object({
+    from: z.string().trim().min(1).max(80),
+    to: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
 export const zManualPaymentInput = z
   .object({
     statementBalance: z.string().max(40).nullable(),
@@ -811,6 +825,7 @@ export type OverrideInput = z.infer<typeof zOverrideInput>;
 export type MerchantRule = z.infer<typeof zMerchantRule>;
 export type MerchantRuleInput = z.infer<typeof zMerchantRuleInput>;
 export type MerchantRulePreview = z.infer<typeof zMerchantRulePreview>;
+export type CategoryCount = z.infer<typeof zCategoryCount>;
 export type ManualPayment = z.infer<typeof zManualPayment>;
 export type ManualPaymentInput = z.infer<typeof zManualPaymentInput>;
 export type CsvMapping = z.infer<typeof zCsvMapping>;
@@ -1084,6 +1099,8 @@ export interface CommandDefs {
     response: MerchantRule;
   };
   merchant_rule_delete: { request: { id: string }; response: { deleted: boolean } };
+  categories_list: { request: Record<string, never>; response: { categories: CategoryCount[] } };
+  category_merge: { request: { from: string; to: string }; response: { merged: boolean } };
   manual_payment_get: {
     request: { accountId: string };
     response: { payment: ManualPayment | null };
@@ -1204,6 +1221,8 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
     .object({ id: z.string().min(1).max(64), rule: zMerchantRuleInput })
     .strict(),
   merchant_rule_delete: z.object({ id: z.string().min(1).max(64) }).strict(),
+  categories_list: zEmpty,
+  category_merge: zCategoryMergeInput,
   manual_payment_get: z.object({ accountId: z.string().min(1).max(64) }).strict(),
   manual_payment_set: z
     .object({ accountId: z.string().min(1).max(64), payment: zManualPaymentInput })
@@ -1278,6 +1297,8 @@ export const responseSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["re
   merchant_rule_preview: zMerchantRulePreview,
   merchant_rule_update: zMerchantRule,
   merchant_rule_delete: z.object({ deleted: z.boolean() }).strict(),
+  categories_list: z.object({ categories: z.array(zCategoryCount) }).strict(),
+  category_merge: z.object({ merged: z.boolean() }).strict(),
   manual_payment_get: z.object({ payment: zManualPayment.nullable() }).strict(),
   manual_payment_set: z.object({ payment: zManualPayment.nullable() }).strict(),
   manual_payment_clear: z.object({ payment: zManualPayment.nullable() }).strict(),

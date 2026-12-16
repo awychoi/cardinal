@@ -25,8 +25,10 @@ pub const EFFECTIVE_TYPE: &str = "COALESCE(o.type_correction, t.tx_type)";
 pub const EFFECTIVE_EXCLUDED: &str = "COALESCE(o.excluded, t.excluded)";
 pub const EFFECTIVE_MERCHANT: &str =
     "COALESCE(o.merchant_alias, NULLIF(t.rule_merchant, ''), t.merchant_display)";
-pub const EFFECTIVE_CATEGORY: &str =
-    "COALESCE(NULLIF(o.category, ''), NULLIF(t.rule_category, ''), NULLIF(t.category, ''), 'Uncategorized')";
+pub const EFFECTIVE_CATEGORY: &str = "COALESCE(\
+    (SELECT ca.to_category FROM category_aliases ca WHERE ca.from_category = \
+        COALESCE(NULLIF(o.category, ''), NULLIF(t.rule_category, ''), NULLIF(t.category, ''), 'Uncategorized')), \
+    COALESCE(NULLIF(o.category, ''), NULLIF(t.rule_category, ''), NULLIF(t.category, ''), 'Uncategorized'))";
 pub(crate) const SPEND_TYPES: &str = "('purchase','refund','fee','interest')";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

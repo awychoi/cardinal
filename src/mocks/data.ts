@@ -108,6 +108,7 @@ export function resetMockData(): void {
   transactions = accounts.length === 0 ? [] : seedTransactions();
   overrides.clear();
   merchantRules.length = 0;
+  categoryAliases.clear();
   manualPayments.clear();
   importBatches.length = 0;
   importJob = null;
@@ -1087,6 +1088,7 @@ interface MockOverride {
 }
 
 const overrides = new Map<string, MockOverride>();
+const categoryAliases = new Map<string, string>();
 const merchantRules: import("../lib/bridge/contract").MerchantRule[] = [];
 const manualPayments = new Map<
   string,
@@ -1132,11 +1134,21 @@ function effective(tx: MockTx) {
   const override = overrides.get(tx.id);
   return {
     merchant: override?.merchantAlias ?? tx.merchant,
-    category: override?.category ?? tx.category,
+    category: resolveMockCategory(override?.category ?? tx.category),
     type: override?.typeCorrection ?? tx.txType,
     excluded: override?.excluded ?? tx.excluded,
     notes: override?.notes ?? null,
   };
+}
+
+function resolveMockCategory(name: string | null): string | null {
+  let current = name;
+  const seen = new Set<string>();
+  while (current && categoryAliases.has(current) && !seen.has(current)) {
+    seen.add(current);
+    current = categoryAliases.get(current) ?? null;
+  }
+  return current;
 }
 
 export function mockTransactionDetail(id: string) {
@@ -1158,7 +1170,7 @@ export function mockTransactionDetail(id: string) {
     rawDescription: `${tx.merchant} raw description`,
     merchant: override?.merchantAlias ?? tx.merchant,
     merchantAlias: override?.merchantAlias ?? null,
-    category: override?.category ?? tx.category,
+    category: resolveMockCategory(override?.category ?? tx.category),
     sourceCategory: tx.category,
     txType: override?.typeCorrection ?? tx.txType,
     typeCorrection: override?.typeCorrection ?? null,
@@ -1199,6 +1211,51 @@ export function mockSetOverride(
 
 export function mockMerchantRules() {
   return structuredClone(merchantRules);
+}
+
+export function mockCategoriesList() {
+  const counts = new Map<string, number>();
+  for (const tx of transactions) {
+    const name = effective(tx).category ?? "Uncategorized";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return {
+    categories: [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort(
+        (left, right) =>
+          right.count - left.count ||
+          left.name.toLowerCase().localeCompare(right.name.toLowerCase()),
+      ),
+  };
+}
+
+export function mockMergeCategories(fromInput: string, toInput: string) {
+  const from = fromInput.trim().replace(/\s+/g, " ");
+  const to = toInput.trim().replace(/\s+/g, " ");
+  if (!from || !to || [...from].length > 80 || [...to].length > 80) {
+    throw new BridgeError("invalid_input", "Category name.");
+  }
+  let target = to;
+  const seen = new Set<string>();
+  while (categoryAliases.has(target)) {
+    if (seen.has(target)) throw new BridgeError("invalid_input", "Category name.");
+    seen.add(target);
+    target = categoryAliases.get(target) ?? target;
+  }
+  if (target === from) throw new BridgeError("invalid_input", "Category name.");
+  for (const [key, value] of categoryAliases) {
+    if (value === from) categoryAliases.set(key, target);
+  }
+  categoryAliases.delete(from);
+  categoryAliases.set(from, target);
+  for (const rule of merchantRules) {
+    if (rule.category === from) rule.category = target;
+  }
+  for (const [id, override] of overrides) {
+    if (override.category === from) overrides.set(id, { ...override, category: target });
+  }
+  return { merged: true };
 }
 
 function normalizeMockMatchText(value: string): string {

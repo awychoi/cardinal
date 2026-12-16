@@ -2,6 +2,7 @@ import { BridgeError } from "../lib/bridge/errors";
 import {
   archiveMockAccount,
   mockCardCycles,
+  mockCategoriesList,
   createMockAccount,
   mockAccounts,
   mockChooseImportFile,
@@ -14,6 +15,7 @@ import {
   mockLedger,
   mockLedgerSearch,
   mockManualPayment,
+  mockMergeCategories,
   mockMerchantRulePreview,
   mockMerchantRules,
   mockRollbackImport,
@@ -397,6 +399,16 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       mockDeleteMerchantRule((payload as { id: string }).id);
       data = { deleted: true };
       break;
+    case "categories_list":
+      requireUnlocked();
+      data = mockCategoriesList();
+      break;
+    case "category_merge": {
+      requireUnlocked();
+      const request = payload as { from: string; to: string };
+      data = mockMergeCategories(request.from, request.to);
+      break;
+    }
     case "manual_payment_get":
       requireUnlocked();
       data = {

@@ -3,10 +3,14 @@ import {
   createMockAccount,
   mockAccounts,
   mockCardCycles,
+  mockCategoriesList,
   mockDashboard,
   mockLedger,
   mockLedgerSearch,
+  mockMergeCategories,
+  mockSetOverride,
   mockSpendHistory,
+  mockTransactionDetail,
   resetMockData,
   updateMockAccount,
 } from "./data";
@@ -77,6 +81,45 @@ describe("mock palette search", () => {
     expect(() => mockLedgerSearch("x".repeat(121))).toThrowError(/search/i);
     expect(() => mockLedgerSearch("coffee", 0)).toThrowError(/search/i);
     expect(() => mockLedgerSearch("coffee", 51)).toThrowError(/search/i);
+  });
+});
+
+describe("mock category merge", () => {
+  it("maps existing and later categories through one alias", () => {
+    const before = mockCategoriesList().categories;
+    const dining = before.find((category) => category.name === "Dining");
+    if (!dining) throw new Error("Dining fixture missing");
+    const foodBefore = before.find((category) => category.name === "Food")?.count ?? 0;
+
+    mockMergeCategories("Dining", "Food");
+
+    const after = mockCategoriesList().categories;
+    expect(after.some((category) => category.name === "Dining")).toBe(false);
+    expect(after.find((category) => category.name === "Food")?.count).toBe(
+      dining.count + foodBefore,
+    );
+    const page = mockLedger({ ...OCTOBER, category: "Food", pageSize: 200 });
+    expect(page.rows.length).toBeGreaterThan(0);
+    expect(page.rows.every((row) => row.category === "Food")).toBe(true);
+
+    const groceriesRow = mockLedger({
+      ...OCTOBER,
+      search: "Whole Foods",
+      pageSize: 50,
+    }).rows[0];
+    if (!groceriesRow) throw new Error("Groceries fixture missing");
+    mockSetOverride(groceriesRow.id, {
+      merchantAlias: null,
+      category: "Dining",
+      typeCorrection: null,
+      excluded: null,
+      notes: null,
+    });
+    const detail = mockTransactionDetail(groceriesRow.id);
+    expect(detail.category).toBe("Food");
+    expect(detail.sourceCategory).toBe("Groceries");
+
+    expect(() => mockMergeCategories("Food", "Food")).toThrowError(/category/i);
   });
 });
 

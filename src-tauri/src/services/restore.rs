@@ -63,6 +63,7 @@ const ALLOWED_TABLES: &[&str] = &[
     "transactions",
     "transaction_overrides",
     "merchant_rules",
+    "category_aliases",
     "import_rows",
     "sync_runs",
     "sync_steps",

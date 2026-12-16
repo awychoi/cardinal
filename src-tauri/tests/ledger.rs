@@ -7,6 +7,10 @@ use cardinal_lib::security::crypto::SecretString;
 use cardinal_lib::services::{dashboard, vault};
 use cardinal_lib::state::AppState;
 use cardinal_lib::storage::accounts::{create_manual, set_archived, AccountInput, AccountType};
+use cardinal_lib::storage::categories;
+use cardinal_lib::storage::edits::{
+    create_rule, get_detail, list_rules, set_override, MerchantRuleInput, OverrideInput,
+};
 use cardinal_lib::storage::ledger::{
     latest_activity, month_summary, query_ledger, search_ledger, spend_history, LedgerQuery,
     LedgerSearchRequest,
@@ -1815,4 +1819,146 @@ fn card_cycles_compute_posted_spending_since_statement() {
     assert_eq!(manual_cycle.statement_issue_date, None);
     assert_eq!(manual_cycle.spend_since_statement_minor, None);
     assert_eq!(manual_cycle.row_count, 0);
+}
+
+#[test]
+fn category_merge_maps_existing_and_future_rows_without_rewriting_sources() {
+    let (_tmp, state) = setup();
+    let card = account(&state, "Card", "USD");
+    let dining = tx(
+        &state,
+        &card,
+        "2026-10-02",
+        1_100,
+        "purchase",
+        "Cafe",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let groceries = tx(
+        &state,
+        &card,
+        "2026-10-03",
+        2_200,
+        "purchase",
+        "Grocer",
+        Some("Groceries"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    state
+        .with_db(|conn, _h, _s| {
+            set_override(
+                conn,
+                &groceries,
+                OverrideInput {
+                    merchant_alias: None,
+                    category: Some("Dining".into()),
+                    type_correction: None,
+                    excluded: None,
+                    notes: None,
+                },
+            )
+        })
+        .unwrap();
+    let rule = state
+        .with_db(|conn, _h, _s| {
+            create_rule(
+                conn,
+                &MerchantRuleInput {
+                    match_type: "contains".into(),
+                    match_text: "cafe".into(),
+                    canonical_merchant: "Cafe".into(),
+                    category: Some("Dining".into()),
+                    priority: 100,
+                    enabled: true,
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(rule.category.as_deref(), Some("Dining"));
+
+    state
+        .with_db(|conn, _h, _s| categories::merge(conn, "Dining", "Food"))
+        .unwrap();
+
+    let filtered = state
+        .with_db(|conn, _h, _s| {
+            query_ledger(
+                conn,
+                &LedgerQuery {
+                    start_date: "2026-10-01".into(),
+                    end_date_exclusive: "2026-11-01".into(),
+                    account_ids: vec![],
+                    category: Some("Food".into()),
+                    status: None,
+                    tx_type: None,
+                    search: None,
+                    sort: None,
+                    page: None,
+                    page_size: Some(50),
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(filtered.rows.len(), 2);
+    assert!(filtered
+        .rows
+        .iter()
+        .all(|row| row.category.as_deref() == Some("Food")));
+    assert!(filtered.rows.iter().any(|row| row.id == dining));
+
+    let detail = state
+        .with_db(|conn, _h, _s| get_detail(conn, &groceries))
+        .unwrap();
+    assert_eq!(detail.category.as_deref(), Some("Food"));
+    assert_eq!(detail.source_category.as_deref(), Some("Groceries"));
+
+    let rules = state.with_db(|conn, _h, _s| list_rules(conn)).unwrap();
+    assert!(rules
+        .iter()
+        .all(|rule| rule.category.as_deref() == Some("Food")));
+
+    // A row inserted after the merge still maps at read time.
+    let future = tx(
+        &state,
+        &card,
+        "2026-10-04",
+        3_300,
+        "purchase",
+        "Diner",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let future_detail = state
+        .with_db(|conn, _h, _s| get_detail(conn, &future))
+        .unwrap();
+    assert_eq!(future_detail.category.as_deref(), Some("Food"));
+    assert_eq!(future_detail.source_category.as_deref(), Some("Dining"));
+
+    let counts = state
+        .with_db(|conn, _h, _s| categories::list(conn))
+        .unwrap();
+    let food = counts
+        .iter()
+        .find(|category| category.name == "Food")
+        .unwrap();
+    assert_eq!(food.count, 3);
+    assert!(counts.iter().all(|category| category.name != "Dining"));
+
+    let error = state
+        .with_db(|conn, _h, _s| categories::merge(conn, "Food", "Food"))
+        .unwrap_err();
+    assert_eq!(error.code(), "invalid_input");
 }

@@ -150,6 +150,30 @@ test.describe("next-release features (browser mock)", () => {
     await expect(page.getByRole("table")).toContainText("Coffee");
   });
 
+  test("a category can be renamed for existing rows, rules, and future imports", async ({
+    page,
+  }) => {
+    await openUnlocked(page);
+    await openSettingsSection(page, "Merchant rules");
+    const source = page.getByLabel("Category to change");
+    await source.selectOption("Dining");
+    await page.getByLabel("New or existing category").fill("Food");
+    await page.getByRole("button", { name: "Rename or merge" }).click();
+    await expect(page.getByText("Categories merged into “Food”.")).toBeVisible();
+    await expect(source.locator("option", { hasText: "Dining" })).toHaveCount(0);
+    await expect(source.locator("option", { hasText: "Food" })).toHaveCount(1);
+
+    await openPrimaryView(page, "Transactions");
+    await expect(
+      page.getByLabel("Filter by category").locator("option", { hasText: "Food" }),
+    ).toHaveCount(1);
+    await page.getByLabel("Search transactions").fill("Blue Bottle");
+    const row = page.getByRole("row").filter({ hasText: "Blue Bottle Coffee" }).first();
+    await expect(row).toBeVisible();
+    await expect(row.getByText("Food", { exact: true })).toBeVisible();
+    await expect(row.getByText("Dining", { exact: true })).toHaveCount(0);
+  });
+
   test("CSV import reuses the last mapping for the account", async ({ page }) => {
     await openUnlocked(page);
     await openAccountsTab(page, "CSV import");

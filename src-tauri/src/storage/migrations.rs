@@ -42,6 +42,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "depository_accounts",
         sql: include_str!("../../migrations/0005_depository_accounts.sql"),
     },
+    Migration {
+        version: 6,
+        name: "category_aliases",
+        sql: include_str!("../../migrations/0006_category_aliases.sql"),
+    },
 ];
 
 pub fn supported_schema_version() -> u32 {
@@ -198,13 +203,15 @@ mod tests {
 
     #[test]
     fn supported_version_matches_latest_migration() {
-        assert_eq!(supported_schema_version(), 5);
+        assert_eq!(supported_schema_version(), 6);
         assert_eq!(MIGRATIONS[0].version, 1);
         assert_eq!(MIGRATIONS[1].version, 2);
         assert_eq!(MIGRATIONS[2].version, 3);
         assert_eq!(MIGRATIONS[3].version, 4);
         assert_eq!(MIGRATIONS[4].version, 5);
         assert!(!checksum(MIGRATIONS[4].sql).is_empty());
+        assert_eq!(MIGRATIONS[5].version, 6);
+        assert!(!checksum(MIGRATIONS[5].sql).is_empty());
     }
 
     #[test]

@@ -21,6 +21,7 @@ use crate::services::vault::SecuritySummary;
 use crate::services::{security as security_service, vault as vault_service};
 use crate::state::AppState;
 use crate::storage::accounts::{self, Account, AccountInput, AccountType};
+use crate::storage::categories::{self, CategoryCount};
 use crate::storage::edits::{
     self, ManualPayment, ManualPaymentInput, MerchantRule, MerchantRuleInput, OverrideInput,
     TransactionDetail,
@@ -189,6 +190,25 @@ struct BackupDeletedView {
 #[serde(rename_all = "camelCase")]
 struct RulesView {
     rules: Vec<MerchantRule>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CategoriesView {
+    categories: Vec<CategoryCount>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MergedView {
+    merged: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CategoryMergePayload {
+    from: String,
+    to: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -656,6 +676,17 @@ pub fn execute<R: tauri::Runtime>(
             state.with_db(|conn, _h, _s| edits::delete_rule(conn, &payload.id))?;
             GatewayResponse::ok(DeletedView { deleted: true })
         }
+        "categories_list" => {
+            let _: EmptyPayload = request.decode_payload()?;
+            let categories = state.with_db(|conn, _h, _s| categories::list(conn))?;
+            GatewayResponse::ok(CategoriesView { categories })
+        }
+        "category_merge" => {
+            state.require_real("rename categories in demo mode")?;
+            let payload: CategoryMergePayload = request.decode_payload()?;
+            state.with_db(|conn, _h, _s| categories::merge(conn, &payload.from, &payload.to))?;
+            GatewayResponse::ok(MergedView { merged: true })
+        }
         "manual_payment_get" => {
             let payload: AccountIdPayload = request.decode_payload()?;
             let payment = state.with_db(|conn, _h, _s| {
@@ -1082,6 +1113,7 @@ mod tests {
             ("ledger_search", json!({"query": "coffee"})),
             ("merchant_rule_preview", rule),
             ("card_cycles", json!({})),
+            ("categories_list", json!({})),
         ] {
             let err = execute(&app, &state, req(command, payload)).unwrap_err();
             assert_eq!(err.code(), "vault_locked", "{command}");
@@ -1252,6 +1284,13 @@ mod tests {
             let err = execute(&app, &state, req(command, json!({}))).unwrap_err();
             assert_eq!(err.code(), "blocked", "{command}");
         }
+        let err = execute(
+            &app,
+            &state,
+            req("category_merge", json!({"from": "Dining", "to": "Food"})),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "blocked");
     }
 
     #[test]

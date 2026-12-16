@@ -104,6 +104,7 @@ export type {
   MerchantRule,
   MerchantRuleInput,
   MerchantRulePreview,
+  CategoryCount,
   ManualPayment,
   ManualPaymentInput,
   CsvMapping,

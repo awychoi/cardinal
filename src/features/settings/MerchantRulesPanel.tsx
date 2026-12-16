@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { command, type MerchantRule } from "../../lib/bridge";
+import { command, type CategoryCount, type MerchantRule } from "../../lib/bridge";
 import { friendlyError } from "../../lib/bridge/errors";
 import { Button } from "../../components/Button";
 
@@ -14,7 +14,10 @@ const EMPTY = {
 
 export function MerchantRulesPanel({ onChanged }: { onChanged: () => void }) {
   const [rules, setRules] = useState<MerchantRule[]>([]);
+  const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [form, setForm] = useState({ ...EMPTY });
+  const [fromCategory, setFromCategory] = useState("");
+  const [toCategory, setToCategory] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +32,40 @@ export function MerchantRulesPanel({ onChanged }: { onChanged: () => void }) {
     }
   }
 
+  async function loadCategories() {
+    try {
+      const result = await command("categories_list", {});
+      setCategories(result.categories);
+    } catch (caught) {
+      setError(friendlyError(caught));
+    }
+  }
+
   useEffect(() => {
     void load();
+    void loadCategories();
   }, []);
+
+  async function mergeCategories() {
+    const from = fromCategory.trim();
+    const to = toCategory.trim();
+    if (!from || !to || from === to) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("category_merge", { from, to });
+      setMessage(`Categories merged into “${to}”.`);
+      setFromCategory("");
+      setToCategory("");
+      await Promise.all([load(), loadCategories()]);
+      onChanged();
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     setBusy(true);
@@ -111,6 +145,54 @@ export function MerchantRulesPanel({ onChanged }: { onChanged: () => void }) {
         </p>
       ) : null}
 
+      <h3 className="settings-subhead">Category names</h3>
+      <p className="fine-print">
+        Rename or merge a category for every existing row, matching rule, and future import. Source
+        categories stay untouched.
+      </p>
+      <div className="rule-form">
+        <label>
+          <span className="field-label">Category to change</span>
+          <select value={fromCategory} onChange={(event) => setFromCategory(event.target.value)}>
+            <option value="">Choose a category</option>
+            {categories.map((category) => (
+              <option key={category.name} value={category.name}>
+                {category.name} ({category.count})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="field-label">New or existing category</span>
+          <input
+            value={toCategory}
+            onChange={(event) => setToCategory(event.target.value)}
+            maxLength={80}
+            list="category-merge-target-options"
+            placeholder="e.g. Dining"
+          />
+        </label>
+        <div className="rule-form-actions">
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              onClick={() => void mergeCategories()}
+              disabled={
+                busy || !fromCategory || !toCategory.trim() || fromCategory === toCategory.trim()
+              }
+            >
+              Rename or merge
+            </Button>
+          </div>
+        </div>
+      </div>
+      <datalist id="category-merge-target-options">
+        {categories.map((category) => (
+          <option key={category.name} value={category.name} />
+        ))}
+      </datalist>
+
+      <h3 className="settings-subhead">Matching rules</h3>
       <div className="rule-form">
         <label>
           <span className="field-label">Match</span>

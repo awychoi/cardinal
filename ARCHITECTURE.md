@@ -51,6 +51,9 @@ no network, filesystem, SQL, or Keychain      one command, typed payloads      k
 - Cross-month ledger search, card statement-cycle spend, and merchant-rule previews use the same
   typed gateway; cycle spend is computed on demand from posted, non-excluded activity and never
   requires a background index or a new network path.
+- Category aliases live in a small table and are applied at read time to effective categories, so a
+  rename or merge covers existing rows, rules, and later imports while source categories stay
+  intact.
 - Restored provider snapshots carry a `restored` flag so a rollback never looks like fresh bank data.
 - Demo mode is a separate database and code path with a fixed synthetic key; it cannot open the real
   ledger.

@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod categories;
 pub mod edits;
 pub mod events;
 pub mod ledger;

@@ -8,6 +8,7 @@ use crate::domain::dates::parse_date;
 use crate::domain::money::parse_currency_amount;
 use crate::domain::text::{clean_text, normalize_merchant, MAX_CATEGORY_CHARS, MAX_NOTES_CHARS};
 use crate::error::{AppError, AppResult};
+use crate::storage::ledger::EFFECTIVE_CATEGORY;
 use crate::storage::time::now_rfc3339;
 
 pub const MAX_MERCHANT_ALIAS: usize = 120;
@@ -143,48 +144,47 @@ pub fn clear_override(conn: &Connection, id: &str) -> AppResult<TransactionDetai
 }
 
 pub fn get_detail(conn: &Connection, id: &str) -> AppResult<TransactionDetail> {
-    conn.query_row(
+    let sql = format!(
         "SELECT t.id, t.account_id, a.display_name, a.last_four, t.reporting_date, \
             t.authorized_date, t.posted_date, t.reporting_date_source, t.amount_minor, t.currency, \
             t.raw_description, COALESCE(o.merchant_alias, NULLIF(t.rule_merchant,''), t.merchant_display), \
-            o.merchant_alias, COALESCE(NULLIF(o.category,''), NULLIF(t.rule_category,''), t.category), \
+            o.merchant_alias, {EFFECTIVE_CATEGORY}, \
             t.category, COALESCE(o.type_correction, t.tx_type), o.type_correction, t.pending, \
             COALESCE(o.excluded, t.excluded), o.excluded, o.notes, t.source_kind, \
             t.provider_transaction_id, t.pending_link_id, o.edited_at \
          FROM transactions t JOIN accounts a ON a.id = t.account_id \
          LEFT JOIN transaction_overrides o ON o.transaction_id = t.id \
-         WHERE t.id = ?1 AND t.removed = 0",
-        [id],
-        |row| {
-            Ok(TransactionDetail {
-                id: row.get(0)?,
-                account_id: row.get(1)?,
-                account_name: row.get(2)?,
-                account_last_four: row.get(3)?,
-                reporting_date: row.get(4)?,
-                authorized_date: row.get(5)?,
-                posted_date: row.get(6)?,
-                reporting_date_source: row.get(7)?,
-                amount_minor: row.get(8)?,
-                currency: row.get(9)?,
-                raw_description: row.get(10)?,
-                merchant: row.get(11)?,
-                merchant_alias: row.get(12)?,
-                category: row.get(13)?,
-                source_category: row.get(14)?,
-                tx_type: row.get(15)?,
-                type_correction: row.get(16)?,
-                pending: row.get::<_, i64>(17)? != 0,
-                excluded: row.get::<_, i64>(18)? != 0,
-                excluded_override: row.get::<_, Option<i64>>(19)?.map(|value| value != 0),
-                notes: row.get(20)?,
-                source_kind: row.get(21)?,
-                provider_transaction_id: row.get(22)?,
-                pending_link_id: row.get(23)?,
-                edited_at: row.get(24)?,
-            })
-        },
-    )
+         WHERE t.id = ?1 AND t.removed = 0"
+    );
+    conn.query_row(&sql, [id], |row| {
+        Ok(TransactionDetail {
+            id: row.get(0)?,
+            account_id: row.get(1)?,
+            account_name: row.get(2)?,
+            account_last_four: row.get(3)?,
+            reporting_date: row.get(4)?,
+            authorized_date: row.get(5)?,
+            posted_date: row.get(6)?,
+            reporting_date_source: row.get(7)?,
+            amount_minor: row.get(8)?,
+            currency: row.get(9)?,
+            raw_description: row.get(10)?,
+            merchant: row.get(11)?,
+            merchant_alias: row.get(12)?,
+            category: row.get(13)?,
+            source_category: row.get(14)?,
+            tx_type: row.get(15)?,
+            type_correction: row.get(16)?,
+            pending: row.get::<_, i64>(17)? != 0,
+            excluded: row.get::<_, i64>(18)? != 0,
+            excluded_override: row.get::<_, Option<i64>>(19)?.map(|value| value != 0),
+            notes: row.get(20)?,
+            source_kind: row.get(21)?,
+            provider_transaction_id: row.get(22)?,
+            pending_link_id: row.get(23)?,
+            edited_at: row.get(24)?,
+        })
+    })
     .map_err(|error| match error {
         rusqlite::Error::QueryReturnedNoRows => AppError::NotFound,
         other => AppError::from(other),

@@ -18,7 +18,7 @@ link:
 Cardinal brings bank accounts and credit cards into one local-first balance sheet, with cash and card spending.
 Calendar-month spending stays distinct from statement cycles; amounts can sync through Plaid, import from CSV, or be entered manually. No more accounts, cloud, or telemetry (besides the optional Plaid).
 
-The Card Desk shows each card's statement cycle, the next 30 days of payments, and the cash left after known minimums. The Close gives a completed month a page, a stamp, and a margin note. ⌘K searches every month, and CSV mappings are remembered per account.
+The Card Desk shows each card's statement cycle, the next 30 days of payments, and the cash left after known minimums. The Close gives a completed month a page, a stamp, and a margin note. ⌘K searches every month, CSV mappings are remembered per account, and category names can be renamed or merged for existing rows and future imports.
 
 The vault is SQLCipher-encrypted; an Argon2id-derived key wraps the data key behind a passphrase that
 is never stored, hence irrecoverable, by design. Optional Plaid credentials live in the macOS Keychain, and the renderer never receives them.

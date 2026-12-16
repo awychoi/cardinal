@@ -10,7 +10,7 @@ use crate::storage::ledger::{
     account_spend, latest_activity, month_summary, spend_history as ledger_spend_history,
     AccountSpend, LatestActivity, MonthSummary, SpendHistory,
 };
-use crate::storage::overview::{overview, Overview};
+use crate::storage::overview::{card_cycles as ledger_card_cycles, overview, CardCycles, Overview};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,5 +94,19 @@ pub fn spend_history(
             _ => current_month,
         };
         ledger_spend_history(conn, end, months.unwrap_or(12), current_month, "USD")
+    })
+}
+
+/// Per-card statement cycle progress. Uses the same "today" as the dashboard:
+/// the frozen demo date in demo mode, otherwise the configured timezone.
+pub fn card_cycles(state: &AppState) -> AppResult<CardCycles> {
+    let demo = state.mode() == SessionMode::Demo;
+    state.with_db(|conn, _header, settings| {
+        let today = if demo {
+            crate::demo::demo_today()
+        } else {
+            dates::today(&settings.timezone).map_err(|_| AppError::InvalidInput("timezone"))?
+        };
+        ledger_card_cycles(conn, today)
     })
 }

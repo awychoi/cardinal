@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::domain::dates::{advance_monthly_until, format_date, parse_date};
 use crate::error::{AppError, AppResult};
 use crate::storage::accounts::is_depository_type;
+use crate::storage::ledger::{EFFECTIVE_EXCLUDED, EFFECTIVE_TYPE, SPEND_TYPES};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +126,24 @@ pub struct Overview {
     pub accounts: Vec<AccountCard>,
     pub balances: BalanceTotals,
     pub upcoming: Upcoming,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardCycle {
+    pub account_id: String,
+    pub currency: String,
+    pub statement_issue_date: Option<String>,
+    pub next_closing_date: Option<String>,
+    pub spend_since_statement_minor: Option<i64>,
+    pub row_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardCycles {
+    pub as_of_date: String,
+    pub cycles: Vec<CardCycle>,
 }
 
 struct AccountRow {
@@ -513,6 +532,78 @@ pub fn overview(conn: &Connection, today: NaiveDate) -> AppResult<Overview> {
             other_currency: other_currency.into_iter().collect(),
         },
         upcoming,
+    })
+}
+
+fn spend_since_statement(
+    conn: &Connection,
+    account_id: &str,
+    currency: &str,
+    issue_date: NaiveDate,
+    today: NaiveDate,
+) -> AppResult<(i64, i64)> {
+    let (net, count): (i64, i64) = conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(t.amount_minor), 0), COUNT(*) \
+             FROM transactions t LEFT JOIN transaction_overrides o ON o.transaction_id = t.id \
+             WHERE t.removed = 0 AND t.account_id = ?1 AND t.currency = ?2 AND t.pending = 0 \
+               AND {EFFECTIVE_EXCLUDED} = 0 AND {EFFECTIVE_TYPE} IN {SPEND_TYPES} \
+               AND t.reporting_date > ?3 AND t.reporting_date <= ?4"
+        ),
+        rusqlite::params![
+            account_id,
+            currency,
+            format_date(issue_date),
+            format_date(today)
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((net, count))
+}
+
+/// Per-card current-cycle progress for active non-depository accounts.
+///
+/// The statement issue and next closing dates come from the same payment
+/// resolution as the overview (manual metadata can hold the due/statement
+/// figures; provider snapshots carry the statement cycle dates). A card with
+/// no statement issue date has an unknown cycle and returns null spend with a
+/// zero row count. The sum is posted, non-excluded, effective-type spending
+/// after the issue date through today, in the account's own currency.
+pub fn card_cycles(conn: &Connection, today: NaiveDate) -> AppResult<CardCycles> {
+    let accounts = load_accounts(conn, false)?;
+    let mut cycles = Vec::new();
+    for row in accounts {
+        if is_depository_type(&row.account_type) {
+            continue;
+        }
+        let provider = latest_provider_payment(conn, &row.id)?;
+        let manual = manual_payment(conn, &row.id)?;
+        let payment = payment_info(today, provider.as_ref(), manual.as_ref())?;
+        let statement_issue_date = payment
+            .statement_issue_date
+            .filter(|value| parse_date(value).is_ok());
+        let (spend_since_statement_minor, row_count) = match statement_issue_date.as_deref() {
+            Some(issue) => {
+                let issue = parse_date(issue)
+                    .map_err(|_| AppError::InvalidInput("statement issue date"))?;
+                let (net, count) =
+                    spend_since_statement(conn, &row.id, &row.currency, issue, today)?;
+                (Some(net), count)
+            }
+            None => (None, 0),
+        };
+        cycles.push(CardCycle {
+            account_id: row.id,
+            currency: row.currency,
+            statement_issue_date,
+            next_closing_date: payment.next_closing_date,
+            spend_since_statement_minor,
+            row_count,
+        });
+    }
+    Ok(CardCycles {
+        as_of_date: format_date(today),
+        cycles,
     })
 }
 

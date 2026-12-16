@@ -18,6 +18,8 @@ pub const MAX_PAGE_SIZE: u32 = 200;
 pub const MAX_PAGE: u32 = 10_000;
 pub const MAX_RANGE_DAYS: i64 = 731;
 pub const MAX_ACCOUNT_FILTERS: usize = 20;
+pub const DEFAULT_SEARCH_LIMIT: u32 = 20;
+pub const MAX_SEARCH_LIMIT: u32 = 50;
 
 pub const EFFECTIVE_TYPE: &str = "COALESCE(o.type_correction, t.tx_type)";
 pub const EFFECTIVE_EXCLUDED: &str = "COALESCE(o.excluded, t.excluded)";
@@ -25,7 +27,7 @@ pub const EFFECTIVE_MERCHANT: &str =
     "COALESCE(o.merchant_alias, NULLIF(t.rule_merchant, ''), t.merchant_display)";
 pub const EFFECTIVE_CATEGORY: &str =
     "COALESCE(NULLIF(o.category, ''), NULLIF(t.rule_category, ''), NULLIF(t.category, ''), 'Uncategorized')";
-const SPEND_TYPES: &str = "('purchase','refund','fee','interest')";
+pub(crate) const SPEND_TYPES: &str = "('purchase','refund','fee','interest')";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -147,6 +149,14 @@ pub struct LedgerQuery {
     pub page_size: Option<u32>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LedgerSearchRequest {
+    pub query: String,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerRow {
@@ -174,6 +184,13 @@ pub struct LedgerRow {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct LedgerSearchResult {
+    pub rows: Vec<LedgerRow>,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct CurrencySubtotal {
     pub currency: String,
     pub eligible_minor: i64,
@@ -197,6 +214,12 @@ pub struct LedgerPage {
 struct Filters {
     where_sql: String,
     params: Vec<Value>,
+}
+
+fn search_match_sql() -> String {
+    format!(
+        "(lower({EFFECTIVE_MERCHANT}) LIKE ? ESCAPE '\\' OR lower(t.raw_description) LIKE ? ESCAPE '\\')"
+    )
 }
 
 fn build_filters(query: &LedgerQuery) -> AppResult<Filters> {
@@ -261,15 +284,51 @@ fn build_filters(query: &LedgerQuery) -> AppResult<Filters> {
         let search = clean_text(search, MAX_SEARCH_CHARS, false)
             .map_err(|_| AppError::InvalidInput("search"))?;
         let pattern = format!("%{}%", escape_like(&search.to_lowercase()));
-        sql.push_str(&format!(
-            " AND (lower({EFFECTIVE_MERCHANT}) LIKE ? ESCAPE '\\' OR lower(t.raw_description) LIKE ? ESCAPE '\\')"
-        ));
+        sql.push_str(" AND ");
+        sql.push_str(&search_match_sql());
         params.push(pattern.clone().into());
         params.push(pattern.into());
     }
     Ok(Filters {
         where_sql: sql,
         params,
+    })
+}
+
+fn ledger_row_columns() -> String {
+    format!(
+        "SELECT t.id, t.reporting_date, {EFFECTIVE_MERCHANT}, \
+            o.merchant_alias IS NOT NULL, t.raw_description, t.account_id, \
+            a.display_name, a.last_four, \
+            NULLIF({EFFECTIVE_CATEGORY}, 'Uncategorized'), o.category IS NOT NULL OR t.category IS NOT NULL, \
+            {EFFECTIVE_TYPE}, t.pending, t.amount_minor, t.currency, t.source_kind, \
+            t.authorized_date, t.posted_date, t.reporting_date_source, \
+            {EFFECTIVE_EXCLUDED}, o.notes"
+    )
+}
+
+fn row_to_ledger_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LedgerRow> {
+    Ok(LedgerRow {
+        id: row.get(0)?,
+        reporting_date: row.get(1)?,
+        merchant: row.get(2)?,
+        merchant_edited: row.get(3)?,
+        raw_description: row.get(4)?,
+        account_id: row.get(5)?,
+        account_name: row.get(6)?,
+        account_last_four: row.get(7)?,
+        category: row.get(8)?,
+        category_edited: row.get(9)?,
+        tx_type: row.get(10)?,
+        pending: row.get::<_, i64>(11)? != 0,
+        amount_minor: row.get(12)?,
+        currency: row.get(13)?,
+        source_kind: row.get(14)?,
+        authorized_date: row.get(15)?,
+        posted_date: row.get(16)?,
+        reporting_date_source: row.get(17)?,
+        excluded: row.get::<_, i64>(18)? != 0,
+        notes: row.get(19)?,
     })
 }
 
@@ -286,13 +345,8 @@ pub fn query_ledger_export(
         None => LedgerSort::DateDesc,
     };
     let sql = format!(
-        "SELECT t.id, t.reporting_date, {EFFECTIVE_MERCHANT}, \
-            o.merchant_alias IS NOT NULL, t.raw_description, t.account_id, \
-            a.display_name, a.last_four, \
-            NULLIF({EFFECTIVE_CATEGORY}, 'Uncategorized'), o.category IS NOT NULL OR t.category IS NOT NULL, \
-            {EFFECTIVE_TYPE}, t.pending, t.amount_minor, t.currency, t.source_kind, \
-            t.authorized_date, t.posted_date, t.reporting_date_source, \
-            {EFFECTIVE_EXCLUDED}, o.notes{} ORDER BY {} LIMIT ?",
+        "{}{} ORDER BY {} LIMIT ?",
+        ledger_row_columns(),
         filters.where_sql,
         sort.order_by()
     );
@@ -300,30 +354,7 @@ pub fn query_ledger_export(
     let mut params = filters.params;
     params.push(i64::from(limit).into());
     let rows = stmt
-        .query_map(params_from_iter(params), |row| {
-            Ok(LedgerRow {
-                id: row.get(0)?,
-                reporting_date: row.get(1)?,
-                merchant: row.get(2)?,
-                merchant_edited: row.get(3)?,
-                raw_description: row.get(4)?,
-                account_id: row.get(5)?,
-                account_name: row.get(6)?,
-                account_last_four: row.get(7)?,
-                category: row.get(8)?,
-                category_edited: row.get(9)?,
-                tx_type: row.get(10)?,
-                pending: row.get::<_, i64>(11)? != 0,
-                amount_minor: row.get(12)?,
-                currency: row.get(13)?,
-                source_kind: row.get(14)?,
-                authorized_date: row.get(15)?,
-                posted_date: row.get(16)?,
-                reporting_date_source: row.get(17)?,
-                excluded: row.get::<_, i64>(18)? != 0,
-                notes: row.get(19)?,
-            })
-        })?
+        .query_map(params_from_iter(params), row_to_ledger_row)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -338,13 +369,8 @@ pub fn query_ledger(conn: &Connection, query: &LedgerQuery) -> AppResult<LedgerP
     };
 
     let row_sql = format!(
-        "SELECT t.id, t.reporting_date, {EFFECTIVE_MERCHANT}, \
-            o.merchant_alias IS NOT NULL, t.raw_description, t.account_id, \
-            a.display_name, a.last_four, \
-            NULLIF({EFFECTIVE_CATEGORY}, 'Uncategorized'), o.category IS NOT NULL OR t.category IS NOT NULL, \
-            {EFFECTIVE_TYPE}, t.pending, t.amount_minor, t.currency, t.source_kind, \
-            t.authorized_date, t.posted_date, t.reporting_date_source, \
-            {EFFECTIVE_EXCLUDED}, o.notes{} ORDER BY {} LIMIT ? OFFSET ?",
+        "{}{} ORDER BY {} LIMIT ? OFFSET ?",
+        ledger_row_columns(),
         filters.where_sql,
         sort.order_by()
     );
@@ -353,30 +379,7 @@ pub fn query_ledger(conn: &Connection, query: &LedgerQuery) -> AppResult<LedgerP
     params.push(i64::from(page_size).into());
     params.push(i64::from(page.saturating_mul(page_size)).into());
     let rows = stmt
-        .query_map(params_from_iter(params), |row| {
-            Ok(LedgerRow {
-                id: row.get(0)?,
-                reporting_date: row.get(1)?,
-                merchant: row.get(2)?,
-                merchant_edited: row.get(3)?,
-                raw_description: row.get(4)?,
-                account_id: row.get(5)?,
-                account_name: row.get(6)?,
-                account_last_four: row.get(7)?,
-                category: row.get(8)?,
-                category_edited: row.get(9)?,
-                tx_type: row.get(10)?,
-                pending: row.get::<_, i64>(11)? != 0,
-                amount_minor: row.get(12)?,
-                currency: row.get(13)?,
-                source_kind: row.get(14)?,
-                authorized_date: row.get(15)?,
-                posted_date: row.get(16)?,
-                reporting_date_source: row.get(17)?,
-                excluded: row.get::<_, i64>(18)? != 0,
-                notes: row.get(19)?,
-            })
-        })?
+        .query_map(params_from_iter(params), row_to_ledger_row)?
         .collect::<Result<Vec<_>, _>>()?;
 
     let subtotal_sql = format!(
@@ -420,6 +423,48 @@ pub fn query_ledger(conn: &Connection, query: &LedgerQuery) -> AppResult<LedgerP
         page_size,
         subtotals,
     })
+}
+
+/// All-account, all-date merchant/description search for the command palette.
+/// Matching uses the same effective merchant and raw description as the ledger
+/// search filter, but without a date window. Rows are stable newest-first and
+/// `total` counts every match before `limit` is applied.
+pub fn search_ledger(
+    conn: &Connection,
+    request: &LedgerSearchRequest,
+) -> AppResult<LedgerSearchResult> {
+    let query = clean_text(&request.query, MAX_SEARCH_CHARS, false)
+        .map_err(|_| AppError::InvalidInput("search query"))?;
+    let limit = request.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
+    if !(1..=MAX_SEARCH_LIMIT).contains(&limit) {
+        return Err(AppError::InvalidInput("search limit"));
+    }
+    let pattern = format!("%{}%", escape_like(&query.to_lowercase()));
+    let where_sql = format!(
+        " FROM transactions t \
+         JOIN accounts a ON a.id = t.account_id \
+         LEFT JOIN transaction_overrides o ON o.transaction_id = t.id \
+         WHERE t.removed = 0 AND {}",
+        search_match_sql()
+    );
+    let mut count_stmt = conn.prepare(&format!("SELECT COUNT(*){where_sql}"))?;
+    let total: i64 = count_stmt.query_row(
+        rusqlite::params![pattern.as_str(), pattern.as_str()],
+        |row| row.get(0),
+    )?;
+    let rows_sql = format!(
+        "{}{} ORDER BY t.reporting_date DESC, t.id DESC LIMIT ?",
+        ledger_row_columns(),
+        where_sql
+    );
+    let mut stmt = conn.prepare(&rows_sql)?;
+    let rows = stmt
+        .query_map(
+            rusqlite::params![pattern.as_str(), pattern.as_str(), i64::from(limit)],
+            row_to_ledger_row,
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(LedgerSearchResult { rows, total })
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

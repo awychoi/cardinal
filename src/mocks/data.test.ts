@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createMockAccount,
   mockAccounts,
+  mockCardCycles,
   mockDashboard,
   mockLedger,
+  mockLedgerSearch,
   mockSpendHistory,
   resetMockData,
   updateMockAccount,
@@ -43,6 +45,68 @@ describe("mock ledger subtotals", () => {
       eligibleMinor: 13_800,
       eligibleCount: 4,
     });
+  });
+});
+
+describe("mock palette search", () => {
+  it("searches across seeded months and returns stable newest-first pages", () => {
+    const result = mockLedgerSearch("coffee");
+    expect(result.total).toBeGreaterThan(0);
+    expect(result.rows.length).toBeGreaterThan(0);
+    for (const row of result.rows) {
+      expect(
+        row.merchant.toLowerCase().includes("coffee") ||
+          row.rawDescription.toLowerCase().includes("coffee"),
+      ).toBe(true);
+    }
+    for (const [index, row] of result.rows.entries()) {
+      const next = result.rows[index + 1];
+      if (!next) continue;
+      expect(
+        row.reportingDate > next.reportingDate ||
+          (row.reportingDate === next.reportingDate && row.id > next.id),
+      ).toBe(true);
+    }
+
+    const limited = mockLedgerSearch("COFFEE", 2);
+    expect(limited.total).toBe(result.total);
+    expect(limited.rows).toHaveLength(2);
+    expect(limited.rows.map((row) => row.id)).toEqual(result.rows.slice(0, 2).map((row) => row.id));
+
+    expect(() => mockLedgerSearch("   ")).toThrowError(/search/i);
+    expect(() => mockLedgerSearch("x".repeat(121))).toThrowError(/search/i);
+    expect(() => mockLedgerSearch("coffee", 0)).toThrowError(/search/i);
+    expect(() => mockLedgerSearch("coffee", 51)).toThrowError(/search/i);
+  });
+});
+
+describe("mock card cycles", () => {
+  it("reports statement progress for active cards and nulls unknown cycles", () => {
+    const view = mockCardCycles();
+    expect(view.asOfDate).toBe("2026-10-23");
+    expect(view.cycles.length).toBeGreaterThan(0);
+
+    const card = view.cycles.find(
+      (cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    expect(card).toMatchObject({
+      statementIssueDate: "2026-10-05",
+      nextClosingDate: "2026-11-05",
+    });
+    expect(card?.spendSinceStatementMinor).not.toBeNull();
+    expect(card?.rowCount).toBeGreaterThan(0);
+
+    const manual = view.cycles.find(
+      (cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000006",
+    );
+    expect(manual).toMatchObject({
+      statementIssueDate: null,
+      spendSinceStatementMinor: null,
+      rowCount: 0,
+    });
+    expect(
+      view.cycles.some((cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000009"),
+    ).toBe(false);
   });
 });
 
@@ -195,6 +259,41 @@ describe("mock account edits", () => {
       (account) => account.accountId === created.id,
     );
     expect(edited?.creditLimitMinor).toBe(900_000);
+  });
+
+  it("shows a manual card's typed current balance", () => {
+    const created = createMockAccount({
+      issuer: "Local Credit Union",
+      displayName: "Manual Balance Card",
+      lastFour: "9998",
+      accountType: "credit_card",
+      currency: "USD",
+      creditLimit: "5,000.00",
+      currentBalance: "1,234.50",
+      includeInOverview: true,
+    });
+    const card = mockDashboard("demo", "2026-10").overview.accounts.find(
+      (account) => account.accountId === created.id,
+    );
+    expect(card?.currentBalanceMinor).toBe(123_450);
+    expect(card?.availableCreditMinor).toBe(376_550);
+  });
+
+  it("rejects a typed balance on a sync-owned account", () => {
+    const providerCard = mockAccounts().find((account) => account.id === EUR_ACCOUNT);
+    if (!providerCard) throw new Error("EUR fixture missing");
+    expect(() =>
+      updateMockAccount(providerCard.id, {
+        issuer: providerCard.issuer,
+        displayName: providerCard.displayName,
+        lastFour: providerCard.lastFour,
+        accountType: providerCard.accountType,
+        currency: providerCard.currency,
+        creditLimit: "1000.00",
+        currentBalance: "250.00",
+        includeInOverview: providerCard.includeInOverview,
+      }),
+    ).toThrowError(/balance/i);
   });
 
   it("rejects malformed amounts instead of storing NaN", () => {

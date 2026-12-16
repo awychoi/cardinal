@@ -26,7 +26,9 @@ use crate::storage::edits::{
     TransactionDetail,
 };
 use crate::storage::events::SecurityEvent;
-use crate::storage::ledger::{query_ledger, LedgerPage, LedgerQuery};
+use crate::storage::ledger::{
+    query_ledger, search_ledger, LedgerPage, LedgerQuery, LedgerSearchRequest,
+};
 use crate::storage::settings::{apply_patch, save_settings, Settings, SettingsPatch};
 
 /// The maker's website. This is the only external URL the renderer can ask the
@@ -521,6 +523,11 @@ pub fn execute<R: tauri::Runtime>(
             let dashboard: Dashboard = dashboard::get(state, payload.month)?;
             GatewayResponse::ok(dashboard)
         }
+        "card_cycles" => {
+            let _: EmptyPayload = request.decode_payload()?;
+            let cycles = dashboard::card_cycles(state)?;
+            GatewayResponse::ok(cycles)
+        }
         "spend_history" => {
             let payload: SpendHistoryPayload = request.decode_payload()?;
             let history = dashboard::spend_history(state, payload.end_month, payload.months)?;
@@ -532,6 +539,13 @@ pub fn execute<R: tauri::Runtime>(
                 query_ledger(conn, &query)
             })?;
             GatewayResponse::ok(page)
+        }
+        "ledger_search" => {
+            let query: LedgerSearchRequest = request.decode_payload()?;
+            let result = state.with_db(|conn, _header, _settings| {
+                search_ledger(conn, &query)
+            })?;
+            GatewayResponse::ok(result)
         }
         "accounts_list" => {
             let payload: AccountsListPayload = request.decode_payload()?;
@@ -622,6 +636,11 @@ pub fn execute<R: tauri::Runtime>(
             let rule: MerchantRuleInput = request.decode_payload()?;
             let created = state.with_db(|conn, _h, _s| edits::create_rule(conn, &rule))?;
             GatewayResponse::ok(created)
+        }
+        "merchant_rule_preview" => {
+            let rule: MerchantRuleInput = request.decode_payload()?;
+            let preview = state.with_db(|conn, _h, _s| edits::preview_rule(conn, &rule))?;
+            GatewayResponse::ok(preview)
         }
         "merchant_rule_update" => {
             state.require_real("edit merchant rules in demo mode")?;
@@ -1045,6 +1064,106 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "vault_locked");
+    }
+
+    #[test]
+    fn new_read_commands_require_an_unlocked_session() {
+        let app = app();
+        let state = state();
+        let rule = json!({
+            "matchType": "contains",
+            "matchText": "coffee",
+            "canonicalMerchant": "Coffee",
+            "category": null,
+            "priority": 100,
+            "enabled": true
+        });
+        for (command, payload) in [
+            ("ledger_search", json!({"query": "coffee"})),
+            ("merchant_rule_preview", rule),
+            ("card_cycles", json!({})),
+        ] {
+            let err = execute(&app, &state, req(command, payload)).unwrap_err();
+            assert_eq!(err.code(), "vault_locked", "{command}");
+        }
+    }
+
+    #[test]
+    fn ledger_search_merchant_preview_and_card_cycles_validate_and_work_in_demo() {
+        let app = app();
+        let state = state();
+        execute(&app, &state, req("demo_open", json!({}))).unwrap();
+
+        for payload in [
+            json!({}),
+            json!({"query": ""}),
+            json!({"query": "   "}),
+            json!({"query": "x".repeat(121)}),
+            json!({"query": "coffee", "limit": 0}),
+            json!({"query": "coffee", "limit": 51}),
+        ] {
+            let err = execute(&app, &state, req("ledger_search", payload)).unwrap_err();
+            assert_eq!(err.code(), "invalid_input");
+        }
+        let found = execute(
+            &app,
+            &state,
+            req("ledger_search", json!({"query": "coffee"})),
+        )
+        .unwrap();
+        assert!(found["total"].as_i64().unwrap() > 0);
+        assert!(!found["rows"].as_array().unwrap().is_empty());
+        assert!(found["rows"].as_array().unwrap().len() <= 20);
+
+        let valid_rule = json!({
+            "matchType": "contains",
+            "matchText": "coffee",
+            "canonicalMerchant": "Coffee",
+            "category": null,
+            "priority": 100,
+            "enabled": true
+        });
+        for payload in [
+            json!({
+                "matchType": "regex",
+                "matchText": "coffee",
+                "canonicalMerchant": "Coffee",
+                "category": null,
+                "priority": 100,
+                "enabled": true
+            }),
+            json!({
+                "matchType": "contains",
+                "matchText": "   ",
+                "canonicalMerchant": "Coffee",
+                "category": null,
+                "priority": 100,
+                "enabled": true
+            }),
+            json!({
+                "matchType": "contains",
+                "matchText": "coffee",
+                "canonicalMerchant": "Coffee",
+                "category": null,
+                "priority": 10001,
+                "enabled": true
+            }),
+        ] {
+            let err = execute(&app, &state, req("merchant_rule_preview", payload)).unwrap_err();
+            assert_eq!(err.code(), "invalid_input");
+        }
+        let preview = execute(&app, &state, req("merchant_rule_preview", valid_rule)).unwrap();
+        assert!(preview["matchedCount"].as_i64().unwrap() >= 0);
+
+        let cycles = execute(&app, &state, req("card_cycles", json!({}))).unwrap();
+        assert_eq!(cycles["asOfDate"], "2026-10-23");
+        let cycles = cycles["cycles"].as_array().unwrap();
+        assert!(!cycles.is_empty());
+        assert!(cycles
+            .iter()
+            .any(|cycle| cycle["spendSinceStatementMinor"].is_number()));
+        let err = execute(&app, &state, req("card_cycles", json!({"extra": true}))).unwrap_err();
+        assert_eq!(err.code(), "invalid_input");
     }
 
     #[test]

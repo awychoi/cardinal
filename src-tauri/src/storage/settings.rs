@@ -4,6 +4,8 @@ use chrono_tz::Tz;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::domain::dates::Month;
+use crate::domain::text::{clean_text, TextError};
 use crate::error::{AppError, AppResult};
 use crate::storage::time::now_rfc3339;
 
@@ -65,6 +67,25 @@ pub struct OverviewLayout {
     pub cards: Vec<OverviewCard>,
 }
 
+/// One closed calendar month remembered in Settings. It is a snapshot of the
+/// month's totals at close time, so later edits or syncs do not rewrite it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClosedMonth {
+    pub month: String,
+    /// RFC3339 timestamp produced by the app when the month was closed.
+    pub closed_at: String,
+    pub gross_purchases_minor: i64,
+    /// Negative, matching MonthSummary's signed refund total.
+    pub refunds_minor: i64,
+    pub fees_interest_minor: i64,
+    pub net_spending_minor: i64,
+    pub net_position_minor: Option<i64>,
+    pub cash_minor: Option<i64>,
+    pub card_debt_minor: Option<i64>,
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -92,6 +113,8 @@ pub struct Settings {
     /// Saved overview card arrangement. None keeps the built-in default cards;
     /// Some(empty) means the user removed every card.
     pub overview_layout: Option<OverviewLayout>,
+    /// Closed-month snapshots, oldest or newest first as the user saved them.
+    pub closed_months: Vec<ClosedMonth>,
 }
 
 impl Settings {
@@ -120,6 +143,7 @@ impl Default for Settings {
             last_backup_status: None,
             dismissed_notices: Vec::new(),
             overview_layout: None,
+            closed_months: Vec::new(),
         }
     }
 }
@@ -139,6 +163,7 @@ pub struct SettingsPatch {
     pub backup_retention_daily: Option<u32>,
     pub dismissed_notices: Option<Vec<String>>,
     pub overview_layout: Option<OverviewLayout>,
+    pub closed_months: Option<Vec<ClosedMonth>>,
 }
 
 const KEYS: &[&str] = &[
@@ -158,6 +183,7 @@ const KEYS: &[&str] = &[
     "lastBackupStatus",
     "dismissedNotices",
     "overviewLayout",
+    "closedMonths",
 ];
 
 /// Only notices the UI can actually ask to dismiss. Unknown ids are rejected so
@@ -184,6 +210,12 @@ const OVERVIEW_CARD_KINDS: &[&str] = &[
 ];
 const MAX_OVERVIEW_CARDS: usize = 24;
 const MAX_OVERVIEW_Y: u16 = 512;
+const MAX_CLOSED_MONTHS: usize = 12;
+const MAX_CLOSED_MONTH_NOTE_CHARS: usize = 280;
+const MAX_MINOR: i64 = 1_000_000_000_000;
+/// The settings table's CHECK constraint caps one JSON value at 8192
+/// characters (SQLite length() counts characters, not UTF-8 bytes).
+const MAX_SETTINGS_VALUE_CHARS: usize = 8192;
 
 pub fn load_settings(conn: &Connection) -> AppResult<Settings> {
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
@@ -251,6 +283,10 @@ pub fn load_settings(conn: &Connection) -> AppResult<Settings> {
     if let Some(v) = take!("overviewLayout") {
         settings.overview_layout = v;
     }
+    if let Some(v) = take!("closedMonths") {
+        settings.closed_months = v;
+    }
+    normalize_closed_months(&mut settings.closed_months)?;
     // Values that must never be weakened are pinned here.
     settings.lock_on_system_events = true;
     settings.content_protection = true;
@@ -269,6 +305,80 @@ fn valid_theme_id(id: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     first_ok && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn normalize_closed_note(note: Option<String>) -> AppResult<Option<String>> {
+    match note {
+        None => Ok(None),
+        Some(value) => match clean_text(&value, MAX_CLOSED_MONTH_NOTE_CHARS, true) {
+            Ok(cleaned) => Ok(Some(cleaned)),
+            Err(TextError::Empty) => Ok(None),
+            Err(_) => Err(AppError::InvalidInput("closed month note")),
+        },
+    }
+}
+
+/// Trim notes and turn an empty note into None before storage or validation.
+fn normalize_closed_months(months: &mut [ClosedMonth]) -> AppResult<()> {
+    for entry in months {
+        entry.note = normalize_closed_note(entry.note.take())?;
+    }
+    Ok(())
+}
+
+fn valid_minor(value: i64) -> bool {
+    (-MAX_MINOR..=MAX_MINOR).contains(&value)
+}
+
+fn validate_closed_months(months: &[ClosedMonth]) -> AppResult<()> {
+    if months.len() > MAX_CLOSED_MONTHS {
+        return Err(AppError::InvalidInput("closed month count"));
+    }
+    let mut seen = HashSet::new();
+    for entry in months {
+        Month::parse(&entry.month).map_err(|_| AppError::InvalidInput("closed month"))?;
+        if !seen.insert(entry.month.as_str()) {
+            return Err(AppError::InvalidInput("duplicate closed month"));
+        }
+        // chrono accepts a space in place of the RFC3339 `T`; require the
+        // timestamp shape the contract and the renderer schema both use.
+        if !matches!(
+            entry.closed_at.as_bytes().get(10).copied(),
+            Some(b'T') | Some(b't')
+        ) {
+            return Err(AppError::InvalidInput("closed month timestamp"));
+        }
+        chrono::DateTime::parse_from_rfc3339(&entry.closed_at)
+            .map_err(|_| AppError::InvalidInput("closed month timestamp"))?;
+        for amount in [
+            entry.gross_purchases_minor,
+            entry.refunds_minor,
+            entry.fees_interest_minor,
+            entry.net_spending_minor,
+        ] {
+            if !valid_minor(amount) {
+                return Err(AppError::InvalidInput("closed month amount"));
+            }
+        }
+        for amount in [
+            entry.net_position_minor,
+            entry.cash_minor,
+            entry.card_debt_minor,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !valid_minor(amount) {
+                return Err(AppError::InvalidInput("closed month amount"));
+            }
+        }
+        // Notes are normalized before validation at every entry point. Reject a
+        // raw value here so a direct Settings construction cannot bypass it.
+        if normalize_closed_note(entry.note.clone())? != entry.note {
+            return Err(AppError::InvalidInput("closed month note"));
+        }
+    }
+    Ok(())
 }
 
 pub fn validate_settings(settings: &Settings) -> AppResult<()> {
@@ -316,6 +426,7 @@ pub fn validate_settings(settings: &Settings) -> AppResult<()> {
     if let Some(layout) = &settings.overview_layout {
         validate_overview_layout(layout)?;
     }
+    validate_closed_months(&settings.closed_months)?;
     Ok(())
 }
 
@@ -383,14 +494,26 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> AppResult<Settin
     if let Some(v) = patch.overview_layout {
         next.overview_layout = Some(v);
     }
+    if let Some(v) = patch.closed_months {
+        next.closed_months = v;
+    }
+    normalize_closed_months(&mut next.closed_months)?;
     validate_settings(&next)?;
     Ok(next)
 }
 
 pub fn save_settings(conn: &Connection, settings: &Settings) -> AppResult<()> {
-    validate_settings(settings)?;
+    let mut normalized = settings.clone();
+    normalize_closed_months(&mut normalized.closed_months)?;
+    validate_settings(&normalized)?;
+    let settings = &normalized;
+    let closed_months_json =
+        serde_json::to_string(&settings.closed_months).map_err(|_| AppError::Internal)?;
+    if closed_months_json.chars().count() > MAX_SETTINGS_VALUE_CHARS {
+        return Err(AppError::InvalidInput("closed months too large"));
+    }
     let now = now_rfc3339();
-    let pairs: [(&str, String); 16] = [
+    let pairs: [(&str, String); 17] = [
         (
             "timezone",
             serde_json::to_string(&settings.timezone).map_err(|_| AppError::Internal)?,
@@ -458,6 +581,7 @@ pub fn save_settings(conn: &Connection, settings: &Settings) -> AppResult<()> {
             "overviewLayout",
             serde_json::to_string(&settings.overview_layout).map_err(|_| AppError::Internal)?,
         ),
+        ("closedMonths", closed_months_json),
     ];
     let tx = conn.unchecked_transaction()?;
     for (key, value) in pairs {
@@ -753,5 +877,207 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    fn closed_month(month: &str) -> ClosedMonth {
+        ClosedMonth {
+            month: month.to_string(),
+            closed_at: "2026-11-01T12:00:00Z".to_string(),
+            gross_purchases_minor: 100_000,
+            refunds_minor: -5_000,
+            fees_interest_minor: 1_200,
+            net_spending_minor: 96_200,
+            net_position_minor: Some(250_000),
+            cash_minor: Some(400_000),
+            card_debt_minor: Some(150_000),
+            note: None,
+        }
+    }
+
+    #[test]
+    fn closed_months_round_trip_through_the_settings_table() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../../migrations/0001_initial.sql"))
+            .unwrap();
+        assert!(Settings::default().closed_months.is_empty());
+
+        let mut entry = closed_month("2026-11");
+        entry.note = Some("  November close \n".into());
+        let next = apply_patch(
+            &Settings::default(),
+            SettingsPatch {
+                closed_months: Some(vec![entry]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            next.closed_months[0].note.as_deref(),
+            Some("November close")
+        );
+
+        save_settings(&conn, &next).unwrap();
+        let loaded = load_settings(&conn).unwrap();
+        assert_eq!(loaded.closed_months, next.closed_months);
+        let raw: String = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'closedMonths'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(raw.contains("\"month\":\"2026-11\""));
+        assert!(raw.contains("\"closedAt\":\"2026-11-01T12:00:00Z\""));
+        assert!(raw.contains("\"netPositionMinor\":250000"));
+
+        // A replacement list replaces the saved list; an omitted patch field
+        // leaves it untouched.
+        let replaced = apply_patch(
+            &next,
+            SettingsPatch {
+                closed_months: Some(vec![]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(replaced.closed_months.is_empty());
+        let untouched = apply_patch(&next, SettingsPatch::default()).unwrap();
+        assert_eq!(untouched.closed_months, next.closed_months);
+    }
+
+    #[test]
+    fn closed_month_notes_are_trimmed_and_empty_becomes_null() {
+        let entry = ClosedMonth {
+            note: Some("   \n\t ".into()),
+            ..closed_month("2026-10")
+        };
+        let next = apply_patch(
+            &Settings::default(),
+            SettingsPatch {
+                closed_months: Some(vec![entry]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.closed_months[0].note, None);
+
+        let entry = ClosedMonth {
+            note: Some("  note  ".into()),
+            ..closed_month("2026-10")
+        };
+        let next = apply_patch(
+            &Settings::default(),
+            SettingsPatch {
+                closed_months: Some(vec![entry]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.closed_months[0].note.as_deref(), Some("note"));
+    }
+
+    #[test]
+    fn closed_months_are_unique_bounded_and_validated() {
+        let s = Settings::default();
+        let apply = |months: Vec<ClosedMonth>| {
+            apply_patch(
+                &s,
+                SettingsPatch {
+                    closed_months: Some(months),
+                    ..Default::default()
+                },
+            )
+        };
+
+        // Duplicate month.
+        assert!(apply(vec![closed_month("2026-10"), closed_month("2026-10")]).is_err());
+        // Bad months.
+        for month in ["2026-13", "2026-1", "October", "2026-00"] {
+            assert!(apply(vec![closed_month(month)]).is_err(), "{month}");
+        }
+        // More than twelve entries.
+        let many: Vec<ClosedMonth> = (0..13)
+            .map(|index| {
+                let year = 2025 + index / 12;
+                let month = index % 12 + 1;
+                closed_month(&format!("{year:04}-{month:02}"))
+            })
+            .collect();
+        assert!(apply(many).is_err());
+        // Twelve entries is accepted.
+        let twelve: Vec<ClosedMonth> = (0..12)
+            .map(|index| closed_month(&format!("2025-{:02}", index + 1)))
+            .collect();
+        assert!(apply(twelve).is_ok());
+        // Bad note length.
+        let long_note = ClosedMonth {
+            note: Some("x".repeat(281)),
+            ..closed_month("2026-10")
+        };
+        assert!(apply(vec![long_note]).is_err());
+        // Notes at the cap are accepted.
+        let capped_note = ClosedMonth {
+            note: Some("x".repeat(280)),
+            ..closed_month("2026-10")
+        };
+        assert!(apply(vec![capped_note]).is_ok());
+        // Bad timestamps.
+        for closed_at in ["not-a-time", "2026-11-01", "2026-11-01 12:00:00Z", ""] {
+            let entry = ClosedMonth {
+                closed_at: closed_at.to_string(),
+                ..closed_month("2026-10")
+            };
+            assert!(apply(vec![entry]).is_err(), "{closed_at}");
+        }
+        // Out-of-bounds amounts (including nullable overview figures).
+        let too_large = ClosedMonth {
+            gross_purchases_minor: MAX_MINOR + 1,
+            ..closed_month("2026-10")
+        };
+        assert!(apply(vec![too_large]).is_err());
+        let too_small = ClosedMonth {
+            net_position_minor: Some(-MAX_MINOR - 1),
+            ..closed_month("2026-10")
+        };
+        assert!(apply(vec![too_small]).is_err());
+        let at_limit = ClosedMonth {
+            gross_purchases_minor: MAX_MINOR,
+            net_position_minor: Some(-MAX_MINOR),
+            ..closed_month("2026-10")
+        };
+        assert!(apply(vec![at_limit]).is_ok());
+    }
+
+    #[test]
+    fn closed_month_serde_shape_is_camel_case() {
+        let entry: ClosedMonth = serde_json::from_value(serde_json::json!({
+            "month": "2026-10",
+            "closedAt": "2026-11-01T12:00:00Z",
+            "grossPurchasesMinor": 100,
+            "refundsMinor": -20,
+            "feesInterestMinor": 5,
+            "netSpendingMinor": 85,
+            "netPositionMinor": null,
+            "cashMinor": null,
+            "cardDebtMinor": 50,
+            "note": null
+        }))
+        .unwrap();
+        assert_eq!(entry.card_debt_minor, Some(50));
+        assert_eq!(entry.net_position_minor, None);
+        let unknown = serde_json::from_value::<ClosedMonth>(serde_json::json!({
+            "month": "2026-10",
+            "closedAt": "2026-11-01T12:00:00Z",
+            "grossPurchasesMinor": 100,
+            "refundsMinor": -20,
+            "feesInterestMinor": 5,
+            "netSpendingMinor": 85,
+            "netPositionMinor": null,
+            "cashMinor": null,
+            "cardDebtMinor": 50,
+            "note": null,
+            "extra": true
+        }));
+        assert!(unknown.is_err());
     }
 }

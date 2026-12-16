@@ -118,9 +118,6 @@ fn validate_input(input: &AccountInput) -> AppResult<(String, String, Option<Str
         }
     }
     if let Some(balance) = input.current_balance_minor {
-        if !input.account_type.is_depository() {
-            return Err(AppError::InvalidInput("current balance"));
-        }
         if !(-1_000_000_000_000..=1_000_000_000_000).contains(&balance) {
             return Err(AppError::InvalidInput("current balance"));
         }

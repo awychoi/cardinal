@@ -79,6 +79,7 @@ pub struct ImportBatchView {
     pub account_id: String,
     pub account_name: String,
     pub file_sha256: String,
+    pub mapping: CsvMapping,
     pub row_count: i64,
     pub inserted_count: i64,
     pub duplicate_count: i64,
@@ -513,7 +514,7 @@ pub fn cancel(state: &AppState, job_id: &str) -> AppResult<()> {
 fn get_batch(conn: &Connection, batch_id: &str) -> AppResult<ImportBatchView> {
     conn.query_row(
         "SELECT b.id, b.account_id, a.display_name, b.file_sha256, b.row_count, b.inserted_count, \
-            b.duplicate_count, b.review_count, b.rejected_count, b.status, b.created_at, b.imported_at, b.rolled_back_at \
+            b.duplicate_count, b.review_count, b.rejected_count, b.status, b.created_at, b.imported_at, b.rolled_back_at, b.mapping_json \
          FROM import_batches b JOIN accounts a ON a.id = b.account_id WHERE b.id = ?1",
         [batch_id],
         |row| {
@@ -522,6 +523,7 @@ fn get_batch(conn: &Connection, batch_id: &str) -> AppResult<ImportBatchView> {
                 account_id: row.get(1)?,
                 account_name: row.get(2)?,
                 file_sha256: row.get(3)?,
+                mapping: parse_batch_mapping(row, 13)?,
                 row_count: row.get(4)?,
                 inserted_count: row.get(5)?,
                 duplicate_count: row.get(6)?,
@@ -544,7 +546,7 @@ pub fn list_batches(conn: &Connection, limit: u32) -> AppResult<Vec<ImportBatchV
     let limit = limit.clamp(1, 50);
     let mut stmt = conn.prepare(
         "SELECT b.id, b.account_id, a.display_name, b.file_sha256, b.row_count, b.inserted_count, \
-            b.duplicate_count, b.review_count, b.rejected_count, b.status, b.created_at, b.imported_at, b.rolled_back_at \
+            b.duplicate_count, b.review_count, b.rejected_count, b.status, b.created_at, b.imported_at, b.rolled_back_at, b.mapping_json \
          FROM import_batches b JOIN accounts a ON a.id = b.account_id \
          ORDER BY b.created_at DESC, b.id DESC LIMIT ?1",
     )?;
@@ -555,6 +557,7 @@ pub fn list_batches(conn: &Connection, limit: u32) -> AppResult<Vec<ImportBatchV
                 account_id: row.get(1)?,
                 account_name: row.get(2)?,
                 file_sha256: row.get(3)?,
+                mapping: parse_batch_mapping(row, 13)?,
                 row_count: row.get(4)?,
                 inserted_count: row.get(5)?,
                 duplicate_count: row.get(6)?,
@@ -568,6 +571,17 @@ pub fn list_batches(conn: &Connection, limit: u32) -> AppResult<Vec<ImportBatchV
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+fn parse_batch_mapping(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<CsvMapping> {
+    let raw: String = row.get(index)?;
+    serde_json::from_str(&raw).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
 }
 
 /// Remove only the rows uniquely contributed by this batch.

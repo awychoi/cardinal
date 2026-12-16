@@ -243,12 +243,51 @@ fn depository_accounts_hold_manual_cash_balances() {
         "an overdrawn account is not silently zeroed"
     );
 
-    // Credit products keep their existing shape: no manual cash balance.
+    // Manual credit cards can carry a current balance too: the same signed
+    // minor-unit amount becomes a manual snapshot, with the account's own
+    // currency. Provider accounts remain sync-owned (covered separately).
     let mut with_balance = input("Bad Credit");
-    with_balance.current_balance_minor = Some(1_000);
-    assert!(state
+    with_balance.current_balance_minor = Some(431_100);
+    let manual_card = state
         .with_db(|conn, _h, _s| create_manual(conn, &with_balance))
-        .is_err());
+        .unwrap();
+    let (count, snapshot): (i64, i64) = state
+        .with_db(|conn, _h, _s| {
+            Ok((
+                conn.query_row(
+                    "SELECT count(*) FROM balance_snapshots WHERE account_id = ?1 AND provenance = 'manual'",
+                    [&manual_card.id],
+                    |row| row.get(0),
+                )?,
+                conn.query_row(
+                    "SELECT current_balance_minor FROM balance_snapshots WHERE account_id = ?1 \
+                     ORDER BY retrieved_at DESC, rowid DESC LIMIT 1",
+                    [&manual_card.id],
+                    |row| row.get(0),
+                )?,
+            ))
+        })
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(snapshot, 431_100);
+
+    // Editing the balance records a new point-in-time manual snapshot.
+    with_balance.current_balance_minor = Some(200_000);
+    state
+        .with_db(|conn, _h, _s| update_manual(conn, &manual_card.id, &with_balance))
+        .unwrap();
+    let snapshot: i64 = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT current_balance_minor FROM balance_snapshots WHERE account_id = ?1 \
+                 ORDER BY retrieved_at DESC, rowid DESC LIMIT 1",
+                [&manual_card.id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(snapshot, 200_000);
+
     let mut with_limit = checking.clone();
     with_limit.credit_limit_minor = Some(100_000);
     with_limit.current_balance_minor = None;
@@ -265,4 +304,40 @@ fn depository_accounts_hold_manual_cash_balances() {
     assert!(state
         .with_db(|conn, _h, _s| update_manual(conn, &account.id, &cross_class))
         .is_err());
+}
+
+#[test]
+fn provider_accounts_cannot_accept_typed_balances() {
+    let (_tmp, state) = setup();
+    let provider_id = uuid::Uuid::new_v4().to_string();
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "INSERT INTO accounts (id, issuer, display_name, last_four, account_type, currency, \
+                    credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
+                 VALUES (?1, 'Plaid Bank', 'Linked Card', '4444', 'credit_card', 'USD', \
+                    500000, 1, 0, 'provider', '2026-10-23T12:00:00Z', '2026-10-23T12:00:00Z')",
+                [&provider_id],
+            )
+            .map_err(|_| AppError::Database)?;
+            Ok(())
+        })
+        .unwrap();
+
+    let mut typed = input("Linked Card");
+    typed.current_balance_minor = Some(123_400);
+    let error = state
+        .with_db(|conn, _h, _s| update_manual(conn, &provider_id, &typed))
+        .unwrap_err();
+    assert!(matches!(error, AppError::InvalidInput("current balance")));
+    let snapshots: i64 = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM balance_snapshots WHERE account_id = ?1",
+                [&provider_id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(snapshots, 0, "sync keeps ownership of provider balances");
 }

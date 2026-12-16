@@ -68,6 +68,167 @@ describe("bridge contract", () => {
     ).rejects.toMatchObject({ code: "invalid_input" });
   });
 
+  it("validates and round-trips closed months in settings", async () => {
+    await command("vault_unlock", {});
+    const initial = await command("settings_get", {});
+    expect(initial.settings.closedMonths).toEqual([]);
+
+    const closed = {
+      month: "2026-10",
+      closedAt: "2026-11-01T12:00:00Z",
+      grossPurchasesMinor: 100_000,
+      refundsMinor: -5_000,
+      feesInterestMinor: 1_200,
+      netSpendingMinor: 96_200,
+      netPositionMinor: 250_000,
+      cashMinor: 400_000,
+      cardDebtMinor: 150_000,
+      note: "  October close  ",
+    };
+    const saved = await command("settings_update", { closedMonths: [closed] });
+    expect(saved.settings.closedMonths[0]).toMatchObject({
+      month: "2026-10",
+      note: "October close",
+      netPositionMinor: 250_000,
+    });
+    const fetched = await command("settings_get", {});
+    expect(fetched.settings.closedMonths).toEqual(saved.settings.closedMonths);
+
+    const emptyNote = await command("settings_update", {
+      closedMonths: [{ ...closed, month: "2026-11", note: "   " }],
+    });
+    expect(emptyNote.settings.closedMonths[0].note).toBeNull();
+
+    const badMonths = [
+      { ...closed, month: "2026-13" },
+      { ...closed, closedAt: "not-a-timestamp" },
+      { ...closed, note: "x".repeat(281) },
+      { ...closed, grossPurchasesMinor: 1_000_000_000_001 },
+    ];
+    for (const bad of badMonths) {
+      await expect(
+        command("settings_update", { closedMonths: [bad] } as never),
+      ).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    await expect(
+      command("settings_update", {
+        closedMonths: [closed, { ...closed, month: "2026-10" }],
+      } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      command("settings_update", {
+        closedMonths: Array.from({ length: 13 }, (_, index) => ({
+          ...closed,
+          month: `${2025 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`,
+        })),
+      } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("searches ledger rows across dates and accounts", async () => {
+    await command("vault_unlock", {});
+    const result = await command("ledger_search", { query: "  COFFEE  " });
+    expect(result.total).toBeGreaterThan(0);
+    expect(result.rows.length).toBeGreaterThan(0);
+    expect(result.rows.length).toBeLessThanOrEqual(20);
+    for (const row of result.rows) {
+      expect(
+        row.merchant.toLowerCase().includes("coffee") ||
+          row.rawDescription.toLowerCase().includes("coffee"),
+      ).toBe(true);
+    }
+    const limited = await command("ledger_search", { query: "coffee", limit: 1 });
+    expect(limited.rows).toHaveLength(1);
+    expect(limited.total).toBe(result.total);
+    expect(limited.rows[0].id).toBe(result.rows[0].id);
+
+    await expect(command("ledger_search", { query: "   " })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    await expect(command("ledger_search", { query: "x".repeat(121) })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    await expect(command("ledger_search", { query: "coffee", limit: 0 })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    await expect(command("ledger_search", { query: "coffee", limit: 51 })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+  });
+
+  it("previews merchant rules without creating them", async () => {
+    await command("vault_unlock", {});
+    const before = await command("merchant_rules_list", {});
+    const rule = {
+      matchType: "contains" as const,
+      matchText: "coffee",
+      canonicalMerchant: "Coffee",
+      category: "Dining",
+      priority: 100,
+      enabled: true,
+    };
+    const preview = await command("merchant_rule_preview", rule);
+    expect(preview.matchedCount).toBeGreaterThan(0);
+    const after = await command("merchant_rules_list", {});
+    expect(after.rules).toHaveLength(before.rules.length);
+
+    await expect(
+      command("merchant_rule_preview", { ...rule, matchType: "regex" } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("computes card statement cycles from provider payment data", async () => {
+    await command("vault_unlock", {});
+    const view = await command("card_cycles", {});
+    expect(view.asOfDate).toBe("2026-10-23");
+    expect(view.cycles.length).toBeGreaterThan(0);
+    const card = view.cycles.find(
+      (cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    expect(card?.statementIssueDate).toBe("2026-10-05");
+    expect(card?.nextClosingDate).toBe("2026-11-05");
+    expect(card?.spendSinceStatementMinor).not.toBeNull();
+    expect(card?.rowCount).toBeGreaterThan(0);
+
+    const manual = view.cycles.find(
+      (cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000006",
+    );
+    expect(manual?.statementIssueDate).toBeNull();
+    expect(manual?.spendSinceStatementMinor).toBeNull();
+    expect(manual?.rowCount).toBe(0);
+    expect(
+      view.cycles.some((cycle) => cycle.accountId === "aaaaaaaa-0000-4000-8000-000000000009"),
+    ).toBe(false);
+  });
+
+  it("stores the CSV mapping on import batches", async () => {
+    await command("vault_unlock", {});
+    const accounts = await command("accounts_list", {});
+    const accountId = accounts.accounts[0].id;
+    await command("import_choose_file", { accountId });
+    const mapping = {
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+      debitColumn: null,
+      creditColumn: null,
+      categoryColumn: 3,
+      sourceIdColumn: 4,
+      dateFormat: "iso" as const,
+      signConvention: "signed_amount" as const,
+      creditType: "refund" as const,
+    };
+    await command("import_validate", { jobId: "mock-import-job", mapping });
+    const committed = await command("import_commit", {
+      jobId: "mock-import-job",
+      mapping,
+      acceptReview: false,
+    });
+    const batches = await command("import_batches_list", {});
+    const batch = batches.batches.find((item) => item.id === committed.batchId);
+    expect(batch?.mapping).toEqual(mapping);
+  });
+
   it("rejects invalid spend history requests", async () => {
     await expect(command("spend_history", { months: 0 })).rejects.toMatchObject({
       code: "invalid_input",

@@ -10,12 +10,15 @@ import {
   type AccountCard,
   type AccountSpend,
   type Breakdown,
+  type CardCycles,
+  type CsvMapping,
   type CurrencySubtotal,
   type Dashboard,
   type LatestActivity,
   type LedgerPage,
   type LedgerQuery,
   type LedgerRow,
+  type LedgerSearchResult,
   type MonthSummary,
   type Overview,
   type PaymentInfo,
@@ -160,6 +163,9 @@ export function updateMockAccount(
   if (!existing) throw new BridgeError("not_found", "Account not found.");
   const creditLimitMinor = parseCreditLimit(input.creditLimit);
   const currentBalanceMinor = toMinor(input.currentBalance, { allowNegative: true });
+  if (currentBalanceMinor !== null && existing.sourceKind !== "manual") {
+    throw new BridgeError("invalid_input", "Current balance is owned by sync.");
+  }
   const updated: Account = {
     ...existing,
     issuer: input.issuer,
@@ -172,7 +178,7 @@ export function updateMockAccount(
     updatedAt: "2026-10-23T12:00:00Z",
   };
   accounts = accounts.map((item) => (item.id === id ? updated : item));
-  if (currentBalanceMinor !== null && existing.sourceKind === "manual") {
+  if (currentBalanceMinor !== null) {
     balances[id] = {
       minor: currentBalanceMinor,
       retrieved: "2026-10-23T12:00:00Z",
@@ -582,13 +588,47 @@ const PAYMENTS: Record<
     statement: number | null;
     source: string;
     manual?: boolean;
+    issue?: string | null;
+    closing?: string | null;
   }
 > = {
-  [accountId(1)]: { due: "2026-10-28", minimum: 35_000, statement: 432_100, source: "provider" },
-  [accountId(2)]: { due: "2026-11-03", minimum: 25_000, statement: 128_450, source: "provider" },
-  [accountId(3)]: { due: "2026-10-26", minimum: null, statement: 54_300, source: "provider" },
-  [accountId(4)]: { due: "2026-10-30", minimum: 9_000, statement: 91_750, source: "provider" },
-  [accountId(5)]: { due: "2026-11-05", minimum: 21_000, statement: 210_000, source: "provider" },
+  [accountId(1)]: {
+    due: "2026-10-28",
+    minimum: 35_000,
+    statement: 432_100,
+    source: "provider",
+    issue: "2026-10-05",
+    closing: "2026-11-05",
+  },
+  [accountId(2)]: {
+    due: "2026-11-03",
+    minimum: 25_000,
+    statement: 128_450,
+    source: "provider",
+    issue: "2026-10-10",
+  },
+  [accountId(3)]: {
+    due: "2026-10-26",
+    minimum: null,
+    statement: 54_300,
+    source: "provider",
+    issue: "2026-10-03",
+  },
+  [accountId(4)]: {
+    due: "2026-10-30",
+    minimum: 9_000,
+    statement: 91_750,
+    source: "provider",
+    issue: "2026-10-06",
+    closing: "2026-11-01",
+  },
+  [accountId(5)]: {
+    due: "2026-11-05",
+    minimum: 21_000,
+    statement: 210_000,
+    source: "provider",
+    issue: "2026-10-08",
+  },
   [accountId(6)]: {
     due: "2026-10-29",
     minimum: 3_300,
@@ -596,7 +636,13 @@ const PAYMENTS: Record<
     source: "manual",
     manual: true,
   },
-  [accountId(8)]: { due: "2026-10-29", minimum: 0, statement: 0, source: "provider" },
+  [accountId(8)]: {
+    due: "2026-10-29",
+    minimum: 0,
+    statement: 0,
+    source: "provider",
+    issue: "2026-10-02",
+  },
 };
 
 const CONNECTION: Record<string, { status: string; issuer: string }> = {
@@ -660,8 +706,10 @@ function paymentInfo(accountIdValue: string): PaymentInfo {
     dueSource: payment.source,
     statementBalanceMinor: payment.statement,
     statementBalanceSource: payment.source,
-    statementIssueDate: "2026-10-05",
-    nextClosingDate: null,
+    // Manual payment metadata has no statement-cycle dates; only provider
+    // snapshots carry them, matching the Rust payment resolution.
+    statementIssueDate: payment.manual ? null : (payment.issue ?? null),
+    nextClosingDate: payment.manual ? null : (payment.closing ?? null),
     validThroughDate: payment.manual ? "2026-11-15" : null,
     manualExpired: false,
     retrievedAt: "2026-10-23T08:00:00Z",
@@ -774,6 +822,48 @@ function overviewFor(): Overview {
       complete: entries.every((entry) => entry.amountMinor !== null),
     },
   };
+}
+
+/**
+ * Per-card cycle progress using the mock's provider/manual payment resolution.
+ * A card with no statement issue date has an unknown cycle; the sum mirrors
+ * the Rust rule: posted, non-excluded effective spending after the issue date
+ * through TODAY, in the account's own currency.
+ */
+export function mockCardCycles(): CardCycles {
+  const cycles = accounts
+    .filter((item) => !item.archived && !isDepositoryAccount(item.accountType))
+    .map((item) => {
+      const payment = paymentInfo(item.id);
+      const issue = payment.statementIssueDate;
+      if (!issue) {
+        return {
+          accountId: item.id,
+          currency: item.currency,
+          statementIssueDate: null,
+          nextClosingDate: payment.nextClosingDate,
+          spendSinceStatementMinor: null,
+          rowCount: 0,
+        };
+      }
+      const rows = transactions.filter(
+        (tx) =>
+          tx.accountId === item.id &&
+          tx.currency === item.currency &&
+          tx.date > issue &&
+          tx.date <= TODAY &&
+          eligible(tx),
+      );
+      return {
+        accountId: item.id,
+        currency: item.currency,
+        statementIssueDate: issue,
+        nextClosingDate: payment.nextClosingDate,
+        spendSinceStatementMinor: rows.reduce((sum, tx) => sum + tx.amountMinor, 0),
+        rowCount: rows.length,
+      };
+    });
+  return { asOfDate: TODAY, cycles };
 }
 
 function accountSpendFor(month: string): AccountSpend[] {
@@ -958,6 +1048,26 @@ export function mockLedger(query: LedgerQuery): LedgerPage {
   };
 }
 
+export function mockLedgerSearch(query: string, limit = 20): LedgerSearchResult {
+  const trimmed = query.trim();
+  if (trimmed.length < 1 || trimmed.length > 120) {
+    throw new BridgeError("invalid_input", "Search query.");
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+    throw new BridgeError("invalid_input", "Search limit.");
+  }
+  const needle = trimmed.toLowerCase();
+  const matches = transactions.filter(
+    (tx) =>
+      effective(tx).merchant.toLowerCase().includes(needle) ||
+      `${tx.merchant} raw description`.toLowerCase().includes(needle),
+  );
+  const sorted = [...matches].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
+  );
+  return { rows: sorted.slice(0, limit).map(toRow), total: matches.length };
+}
+
 // ---------- Phase 6 mock editors/imports (browser tests only) ----------
 
 interface MockOverride {
@@ -1091,6 +1201,10 @@ export function mockMerchantRules() {
   return structuredClone(merchantRules);
 }
 
+function normalizeMockMatchText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export function mockCreateMerchantRule(input: {
   matchType: "exact" | "contains" | "starts_with";
   matchText: string;
@@ -1102,7 +1216,7 @@ export function mockCreateMerchantRule(input: {
   const rule: import("../lib/bridge/contract").MerchantRule = {
     id: crypto.randomUUID(),
     matchType: input.matchType,
-    matchText: input.matchText.toLowerCase(),
+    matchText: normalizeMockMatchText(input.matchText),
     canonicalMerchant: input.canonicalMerchant,
     category: input.category,
     priority: input.priority,
@@ -1123,7 +1237,7 @@ export function mockUpdateMerchantRule(
   const updated = {
     ...merchantRules[index],
     matchType: input.matchType,
-    matchText: input.matchText.toLowerCase(),
+    matchText: normalizeMockMatchText(input.matchText),
     canonicalMerchant: input.canonicalMerchant,
     category: input.category,
     priority: input.priority,
@@ -1138,6 +1252,37 @@ export function mockDeleteMerchantRule(id: string) {
   const index = merchantRules.findIndex((rule) => rule.id === id);
   if (index < 0) throw new BridgeError("not_found", "Rule not found.");
   merchantRules.splice(index, 1);
+}
+
+export function mockMerchantRulePreview(input: Parameters<typeof mockCreateMerchantRule>[0]) {
+  const matchText = normalizeMockMatchText(input.matchText);
+  if (
+    !["exact", "contains", "starts_with"].includes(input.matchType) ||
+    matchText.length === 0 ||
+    [...matchText].length > 120
+  ) {
+    throw new BridgeError("invalid_input", "Rule match.");
+  }
+  const canonical = input.canonicalMerchant.trim();
+  if (canonical.length === 0 || [...canonical].length > 120) {
+    throw new BridgeError("invalid_input", "Rule canonical merchant.");
+  }
+  if (!Number.isInteger(input.priority) || input.priority < 0 || input.priority > 10_000) {
+    throw new BridgeError("invalid_input", "Rule priority.");
+  }
+  let matchedCount = 0;
+  for (const tx of transactions) {
+    const normalized = normalizeMockMatchText(tx.merchant);
+    const raw = `${tx.merchant} raw description`.toLowerCase();
+    const isMatch =
+      input.matchType === "exact"
+        ? normalized === matchText
+        : input.matchType === "contains"
+          ? normalized.includes(matchText)
+          : normalized.startsWith(matchText);
+    if (isMatch || raw.includes(matchText)) matchedCount += 1;
+  }
+  return { matchedCount };
 }
 
 export function mockManualPayment(accountId: string) {
@@ -1239,13 +1384,14 @@ export function mockValidateImport(jobId: string) {
   };
 }
 
-export function mockCommitImport(jobId: string, acceptReview: boolean) {
+export function mockCommitImport(jobId: string, acceptReview: boolean, mapping: CsvMapping) {
   if (!importJob || importJob.jobId !== jobId) throw new BridgeError("not_found", "Import job.");
   const batch: import("../lib/bridge/contract").ImportBatch = {
     id: crypto.randomUUID(),
     accountId: importJob.accountId,
     accountName: accounts.find((a) => a.id === importJob?.accountId)?.displayName ?? "Account",
     fileSha256: "0".repeat(64),
+    mapping: structuredClone(mapping),
     rowCount: 3,
     insertedCount: acceptReview ? 3 : 2,
     duplicateCount: 0,

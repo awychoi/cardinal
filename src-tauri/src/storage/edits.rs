@@ -243,6 +243,12 @@ pub struct MerchantRule {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MerchantRulePreview {
+    pub matched_count: i64,
+}
+
 pub fn list_rules(conn: &Connection) -> AppResult<Vec<MerchantRule>> {
     let mut stmt = conn.prepare(
         "SELECT id, match_type, match_text, canonical_merchant, category, priority, enabled, created_at, updated_at \
@@ -286,6 +292,41 @@ fn validate_rule(input: &MerchantRuleInput) -> AppResult<(String, String, Option
         return Err(AppError::InvalidInput("rule priority"));
     }
     Ok((match_text, canonical, category))
+}
+
+fn rule_matches(match_type: MatchType, needle: &str, normalized: &str, raw: &str) -> bool {
+    let haystack = normalized.to_lowercase();
+    let is_match = match match_type {
+        MatchType::Exact => haystack == needle,
+        MatchType::Contains => haystack.contains(needle),
+        MatchType::StartsWith => haystack.starts_with(needle),
+    };
+    is_match || raw.to_lowercase().contains(needle)
+}
+
+/// Validate a candidate rule and count the transactions it would match in the
+/// same corpus and with the same semantics as `apply_rules`, without writing.
+pub fn preview_rule(
+    conn: &Connection,
+    input: &MerchantRuleInput,
+) -> AppResult<MerchantRulePreview> {
+    let (match_text, _canonical, _category) = validate_rule(input)?;
+    let match_type = MatchType::parse(&input.match_type)?;
+    let mut stmt = conn.prepare("SELECT merchant_normalized, raw_description FROM transactions")?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut matched = 0i64;
+    for (normalized, raw) in rows {
+        if rule_matches(match_type, &match_text, &normalized, &raw) {
+            matched += 1;
+        }
+    }
+    Ok(MerchantRulePreview {
+        matched_count: matched,
+    })
 }
 
 pub fn create_rule(conn: &Connection, input: &MerchantRuleInput) -> AppResult<MerchantRule> {
@@ -405,13 +446,8 @@ pub fn apply_rules(conn: &Connection) -> AppResult<usize> {
         let mut chosen: Option<&MerchantRule> = None;
         for rule in rules.iter().filter(|rule| rule.enabled) {
             let needle = rule.match_text.as_str();
-            let haystack = normalized.to_lowercase();
-            let is_match = match MatchType::parse(&rule.match_type)? {
-                MatchType::Exact => haystack == needle,
-                MatchType::Contains => haystack.contains(needle),
-                MatchType::StartsWith => haystack.starts_with(needle),
-            };
-            if is_match || raw.to_lowercase().contains(needle) {
+            let match_type = MatchType::parse(&rule.match_type)?;
+            if rule_matches(match_type, needle, &normalized, &raw) {
                 chosen = Some(rule);
                 break;
             }

@@ -88,6 +88,13 @@ fn imports_csv_with_bom_quotes_and_parentheses_then_is_idempotent() {
     let result = imports::commit(&state, &job, &mapping(), false).unwrap();
     assert_eq!(result.inserted, 3);
     assert!(!result.no_op);
+    let batches = state
+        .with_db(|conn, _h, _s| imports::list_batches(conn, 20))
+        .unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].mapping.amount_column, Some(2));
+    assert_eq!(batches[0].mapping.source_id_column, Some(4));
+    assert_eq!(batches[0].mapping.date_format, "iso");
 
     let summary = state
         .with_db(|conn, _h, _s| month_summary(conn, Month::new(2026, 10).unwrap(), "USD"))
@@ -215,6 +222,11 @@ fn rollback_removes_only_that_batchs_unique_rows() {
 
     let batch = imports::rollback(&state, &result1.batch_id).unwrap();
     assert_eq!(batch.status, "rolled_back");
+    assert_eq!(
+        batch.mapping.sign_convention, "signed_amount",
+        "the single-batch lookup keeps the saved mapping"
+    );
+    assert_eq!(batch.mapping.credit_type, "refund");
     let count: i64 = state
         .with_db(|conn, _h, _s| {
             conn.query_row("SELECT count(*) FROM transactions", [], |row| row.get(0))
@@ -475,4 +487,129 @@ fn export_escapes_formula_cells_and_sets_0600() {
         cardinal_lib::error::AppError::PermissionDenied(_)
     ));
     assert_eq!(std::fs::read(&outside).unwrap(), b"original");
+}
+
+#[test]
+fn merchant_rule_preview_matches_apply_rules_without_writing() {
+    let (_tmp, state, account) = setup();
+    let rows = [
+        (
+            "00000000-0000-4000-8000-000000000001",
+            "ACME MARKET #12",
+            "acme market",
+            "Acme Market",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000002",
+            "CORNER CAFE",
+            "corner cafe",
+            "Corner Cafe",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000003",
+            "UNRELATED raw text with zeta",
+            "hidden shop",
+            "Hidden Shop",
+        ),
+    ];
+    state
+        .with_db(|conn, _h, _s| {
+            for (id, raw, normalized, display) in rows {
+                conn.execute(
+                    "INSERT INTO transactions (id, account_id, source_kind, provider_transaction_id, \
+                        pending, authorized_date, posted_date, reporting_date, reporting_date_source, \
+                        amount_minor, currency, raw_description, merchant_normalized, merchant_display, \
+                        category, tx_type, excluded, removed, created_at, updated_at) \
+                     VALUES (?1, ?2, 'demo', NULL, 0, NULL, NULL, '2026-10-10', 'manual', 100, \
+                        'USD', ?3, ?4, ?5, NULL, 'purchase', 0, 0, \
+                        '2026-10-23T12:00:00Z', '2026-10-23T12:00:00Z')",
+                    rusqlite::params![id, account, raw, normalized, display],
+                )
+                .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let rule = |match_type: &str, match_text: &str| MerchantRuleInput {
+        match_type: match_type.into(),
+        match_text: match_text.into(),
+        canonical_merchant: "Canonical".into(),
+        category: Some("Shopping".into()),
+        priority: 100,
+        enabled: true,
+    };
+
+    // Case-insensitive exact/contains/starts_with against the normalized
+    // merchant, plus the raw-description fallback apply_rules also performs.
+    let preview = |input: &MerchantRuleInput| {
+        state
+            .with_db(|conn, _h, _s| edits::preview_rule(conn, input))
+            .unwrap()
+            .matched_count
+    };
+    assert_eq!(preview(&rule("contains", "  ACME  ")), 1);
+    assert_eq!(preview(&rule("exact", "acme market")), 1);
+    assert_eq!(preview(&rule("starts_with", "corner")), 1);
+    assert_eq!(preview(&rule("contains", "zeta")), 1, "raw fallback");
+    assert_eq!(preview(&rule("contains", "no such merchant")), 0);
+
+    // Preview writes nothing.
+    let (rules, rule_rows): (i64, i64) = state
+        .with_db(|conn, _h, _s| {
+            Ok((
+                conn.query_row("SELECT count(*) FROM merchant_rules", [], |row| row.get(0))?,
+                conn.query_row(
+                    "SELECT count(*) FROM transactions WHERE rule_id IS NOT NULL OR rule_merchant IS NOT NULL",
+                    [],
+                    |row| row.get(0),
+                )?,
+            ))
+        })
+        .unwrap();
+    assert_eq!(rules, 0);
+    assert_eq!(rule_rows, 0);
+
+    // Creating the same rule applies it to exactly the previewed count.
+    let candidate = rule("contains", "zeta");
+    let expected = preview(&candidate);
+    let created = state
+        .with_db(|conn, _h, _s| edits::create_rule(conn, &candidate))
+        .unwrap();
+    let applied: i64 = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM transactions WHERE rule_id = ?1",
+                [&created.id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(applied, expected);
+
+    // Validation matches rule creation: normalization and bounds.
+    for bad in [
+        rule("regex", "acme"),
+        rule("contains", "   "),
+        rule("contains", &"x".repeat(121)),
+        MerchantRuleInput {
+            priority: -1,
+            ..rule("contains", "acme")
+        },
+        MerchantRuleInput {
+            priority: 10_001,
+            ..rule("contains", "acme")
+        },
+        MerchantRuleInput {
+            canonical_merchant: "   ".into(),
+            ..rule("contains", "acme")
+        },
+    ] {
+        assert!(
+            state
+                .with_db(|conn, _h, _s| edits::preview_rule(conn, &bad))
+                .is_err(),
+            "preview accepted invalid rule: {bad:?}"
+        );
+    }
 }

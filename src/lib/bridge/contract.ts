@@ -82,6 +82,50 @@ export const zOverviewLayout = z
   })
   .strict();
 
+const zMinorAmount = z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000);
+
+/**
+ * One closed month remembered in Settings. It is a saved snapshot, not a live
+ * recalculation, and its note is trimmed with an empty note stored as null.
+ */
+export const zClosedMonth = z
+  .object({
+    // Years match the domain Month bounds (1900..=2200).
+    month: z.string().regex(/^(?:19\d{2}|20\d{2}|21\d{2}|2200)-(0[1-9]|1[0-2])$/),
+    closedAt: z.iso.datetime({ offset: true }),
+    grossPurchasesMinor: zMinorAmount,
+    refundsMinor: zMinorAmount,
+    feesInterestMinor: zMinorAmount,
+    netSpendingMinor: zMinorAmount,
+    netPositionMinor: zMinorAmount.nullable(),
+    cashMinor: zMinorAmount.nullable(),
+    cardDebtMinor: zMinorAmount.nullable(),
+    note: z
+      .string()
+      .trim()
+      .max(280)
+      .nullable()
+      .transform((value) => (value === null || value === "" ? null : value)),
+  })
+  .strict();
+
+export const zClosedMonths = z
+  .array(zClosedMonth)
+  .max(12)
+  .superRefine((months, context) => {
+    const seen = new Set<string>();
+    months.forEach((entry, index) => {
+      if (seen.has(entry.month)) {
+        context.addIssue({
+          code: "custom",
+          message: "Duplicate closed month.",
+          path: [index, "month"],
+        });
+      }
+      seen.add(entry.month);
+    });
+  });
+
 export const zSettings = z
   .object({
     timezone: z.string().min(1).max(64),
@@ -102,6 +146,8 @@ export const zSettings = z
     dismissedNotices: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).max(16),
     /** Null keeps the built-in default cards; an empty list means no cards. */
     overviewLayout: zOverviewLayout.nullable(),
+    /** Closed-month snapshots saved with the encrypted settings. */
+    closedMonths: zClosedMonths,
   })
   .strict();
 
@@ -162,6 +208,7 @@ export const zSettingsPatch = z
       .max(16)
       .optional(),
     overviewLayout: zOverviewLayout.optional(),
+    closedMonths: zClosedMonths.optional(),
   })
   .strict();
 
@@ -356,6 +403,24 @@ export const zOverview = z
   })
   .strict();
 
+export const zCardCycle = z
+  .object({
+    accountId: z.string(),
+    currency: z.string(),
+    statementIssueDate: z.string().nullable(),
+    nextClosingDate: z.string().nullable(),
+    spendSinceStatementMinor: z.number().int().nullable(),
+    rowCount: z.number().int(),
+  })
+  .strict();
+
+export const zCardCycles = z
+  .object({
+    asOfDate: z.string(),
+    cycles: z.array(zCardCycle),
+  })
+  .strict();
+
 export const zBreakdown = z
   .object({
     key: z.string(),
@@ -518,7 +583,23 @@ export const zLedgerQuery = z
   })
   .strict();
 
+export const zLedgerSearchRequest = z
+  .object({
+    query: z.string().trim().min(1).max(120),
+    limit: z.number().int().min(1).max(50).optional(),
+  })
+  .strict();
+
+export const zLedgerSearchResult = z
+  .object({
+    rows: z.array(zLedgerRow),
+    total: z.number().int(),
+  })
+  .strict();
+
 export type PaymentInfo = z.infer<typeof zPaymentInfo>;
+export type CardCycle = z.infer<typeof zCardCycle>;
+export type CardCycles = z.infer<typeof zCardCycles>;
 export type UpcomingPayment = z.infer<typeof zUpcomingPayment>;
 export type AccountCard = z.infer<typeof zAccountCard>;
 export type Overview = z.infer<typeof zOverview>;
@@ -533,6 +614,8 @@ export type LedgerRow = z.infer<typeof zLedgerRow>;
 export type LedgerPage = z.infer<typeof zLedgerPage>;
 export type CurrencySubtotal = z.infer<typeof zCurrencySubtotal>;
 export type LedgerQuery = z.infer<typeof zLedgerQuery>;
+export type LedgerSearchRequest = z.infer<typeof zLedgerSearchRequest>;
+export type LedgerSearchResult = z.infer<typeof zLedgerSearchResult>;
 
 export const zTransactionDetail = z
   .object({
@@ -598,6 +681,12 @@ export const zMerchantRule = z
     enabled: z.boolean(),
     createdAt: z.string(),
     updatedAt: z.string(),
+  })
+  .strict();
+
+export const zMerchantRulePreview = z
+  .object({
+    matchedCount: z.number().int(),
   })
   .strict();
 
@@ -702,6 +791,7 @@ export const zImportBatch = z
     accountId: z.string(),
     accountName: z.string(),
     fileSha256: z.string(),
+    mapping: zCsvMapping,
     rowCount: z.number().int(),
     insertedCount: z.number().int(),
     duplicateCount: z.number().int(),
@@ -720,6 +810,7 @@ export type TransactionDetail = z.infer<typeof zTransactionDetail>;
 export type OverrideInput = z.infer<typeof zOverrideInput>;
 export type MerchantRule = z.infer<typeof zMerchantRule>;
 export type MerchantRuleInput = z.infer<typeof zMerchantRuleInput>;
+export type MerchantRulePreview = z.infer<typeof zMerchantRulePreview>;
 export type ManualPayment = z.infer<typeof zManualPayment>;
 export type ManualPaymentInput = z.infer<typeof zManualPaymentInput>;
 export type CsvMapping = z.infer<typeof zCsvMapping>;
@@ -941,6 +1032,7 @@ export type PlaidVerificationReport = z.infer<typeof zPlaidVerificationReport>;
 
 export type Settings = z.infer<typeof zSettings>;
 export type SettingsPatch = z.infer<typeof zSettingsPatch>;
+export type ClosedMonth = z.infer<typeof zClosedMonth>;
 export type StoredOverviewCard = z.infer<typeof zOverviewCard>;
 export type StoredOverviewLayout = z.infer<typeof zOverviewLayout>;
 export type SecuritySummary = z.infer<typeof zSecuritySummary>;
@@ -974,8 +1066,10 @@ export interface CommandDefs {
   demo_close: { request: Record<string, never>; response: VaultState };
   demo_reset: { request: Record<string, never>; response: VaultState };
   dashboard_get: { request: { month?: string | null }; response: Dashboard };
+  card_cycles: { request: Record<string, never>; response: CardCycles };
   spend_history: { request: { months?: number; endMonth?: string }; response: SpendHistory };
   ledger_query: { request: LedgerQuery; response: LedgerPage };
+  ledger_search: { request: LedgerSearchRequest; response: LedgerSearchResult };
   transaction_detail: { request: { id: string }; response: TransactionDetail };
   transaction_override_set: {
     request: { id: string; override: OverrideInput };
@@ -984,6 +1078,7 @@ export interface CommandDefs {
   transaction_override_clear: { request: { id: string }; response: TransactionDetail };
   merchant_rules_list: { request: Record<string, never>; response: { rules: MerchantRule[] } };
   merchant_rule_create: { request: MerchantRuleInput; response: MerchantRule };
+  merchant_rule_preview: { request: MerchantRuleInput; response: MerchantRulePreview };
   merchant_rule_update: {
     request: { id: string; rule: MerchantRuleInput };
     response: MerchantRule;
@@ -1076,6 +1171,7 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
   demo_open: zEmpty,
   demo_close: zEmpty,
   demo_reset: zEmpty,
+  card_cycles: zEmpty,
   dashboard_get: z
     .object({
       month: z
@@ -1095,6 +1191,7 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
     })
     .strict(),
   ledger_query: zLedgerQuery,
+  ledger_search: zLedgerSearchRequest,
   transaction_detail: z.object({ id: z.string().min(1).max(64) }).strict(),
   transaction_override_set: z
     .object({ id: z.string().min(1).max(64), override: zOverrideInput })
@@ -1102,6 +1199,7 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
   transaction_override_clear: z.object({ id: z.string().min(1).max(64) }).strict(),
   merchant_rules_list: zEmpty,
   merchant_rule_create: zMerchantRuleInput,
+  merchant_rule_preview: zMerchantRuleInput,
   merchant_rule_update: z
     .object({ id: z.string().min(1).max(64), rule: zMerchantRuleInput })
     .strict(),
@@ -1167,14 +1265,17 @@ export const responseSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["re
   demo_open: zVaultState,
   demo_close: zVaultState,
   demo_reset: zVaultState,
+  card_cycles: zCardCycles,
   dashboard_get: zDashboard,
   spend_history: zSpendHistory,
   ledger_query: zLedgerPage,
+  ledger_search: zLedgerSearchResult,
   transaction_detail: zTransactionDetail,
   transaction_override_set: zTransactionDetail,
   transaction_override_clear: zTransactionDetail,
   merchant_rules_list: z.object({ rules: z.array(zMerchantRule) }).strict(),
   merchant_rule_create: zMerchantRule,
+  merchant_rule_preview: zMerchantRulePreview,
   merchant_rule_update: zMerchantRule,
   merchant_rule_delete: z.object({ deleted: z.boolean() }).strict(),
   manual_payment_get: z.object({ payment: zManualPayment.nullable() }).strict(),

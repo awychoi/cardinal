@@ -6,11 +6,12 @@ use cardinal_lib::domain::dates::Month;
 use cardinal_lib::security::crypto::SecretString;
 use cardinal_lib::services::{dashboard, vault};
 use cardinal_lib::state::AppState;
-use cardinal_lib::storage::accounts::{create_manual, AccountInput, AccountType};
+use cardinal_lib::storage::accounts::{create_manual, set_archived, AccountInput, AccountType};
 use cardinal_lib::storage::ledger::{
-    latest_activity, month_summary, query_ledger, spend_history, LedgerQuery,
+    latest_activity, month_summary, query_ledger, search_ledger, spend_history, LedgerQuery,
+    LedgerSearchRequest,
 };
-use cardinal_lib::storage::overview::overview;
+use cardinal_lib::storage::overview::{card_cycles, overview};
 
 const PASS: &str = "correct horse battery staple ledger";
 
@@ -1359,4 +1360,459 @@ fn overview_separates_card_debt_from_cash() {
         .find(|account| account.account_id == savings)
         .unwrap();
     assert_eq!(savings_card.current_balance_minor, None);
+}
+
+#[test]
+fn ledger_search_is_global_effective_and_stably_sorted() {
+    let (_tmp, state) = setup();
+    let first = account(&state, "Search Card", "USD");
+    let other = account(&state, "Other Search Card", "USD");
+    let older = tx(
+        &state,
+        &first,
+        "2026-08-15",
+        1_500,
+        "purchase",
+        "Corner Cafe",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let newer_a = tx(
+        &state,
+        &first,
+        "2026-10-02",
+        2_500,
+        "purchase",
+        "Corner Cafe",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let newer_b = tx(
+        &state,
+        &other,
+        "2026-10-02",
+        3_500,
+        "purchase",
+        "Corner Cafe",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let alias_id = tx(
+        &state,
+        &first,
+        "2026-09-05",
+        4_500,
+        "purchase",
+        "Original Name",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let excluded_id = tx(
+        &state,
+        &first,
+        "2026-09-06",
+        5_500,
+        "purchase",
+        "Corner Cafe",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let removed_id = tx(
+        &state,
+        &first,
+        "2026-10-03",
+        6_500,
+        "purchase",
+        "Removed Corner",
+        Some("Dining"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "INSERT INTO transaction_overrides (transaction_id, merchant_alias, category, type_correction, excluded, notes, edited_at) \
+                 VALUES (?1, 'Hidden Merchant', NULL, NULL, NULL, NULL, '2026-10-23T12:00:00Z')",
+                [&alias_id],
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            conn.execute(
+                "INSERT INTO transaction_overrides (transaction_id, merchant_alias, category, type_correction, excluded, notes, edited_at) \
+                 VALUES (?1, NULL, NULL, NULL, 1, NULL, '2026-10-23T12:00:00Z')",
+                [&excluded_id],
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            conn.execute(
+                "UPDATE transactions SET removed = 1 WHERE id = ?1",
+                [&removed_id],
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            Ok(())
+        })
+        .unwrap();
+
+    let search = |query: &str, limit: Option<u32>| {
+        state.with_db(|conn, _h, _s| {
+            search_ledger(
+                conn,
+                &LedgerSearchRequest {
+                    query: query.into(),
+                    limit,
+                },
+            )
+        })
+    };
+    let all = search("  CORNER  ", Some(50)).unwrap();
+    assert_eq!(all.total, 4);
+    assert_eq!(all.rows.len(), 4);
+    assert!(all.rows.iter().any(|row| row.id == older));
+    assert!(all.rows.iter().any(|row| row.id == newer_a));
+    assert!(all.rows.iter().any(|row| row.id == newer_b));
+    assert!(all.rows.iter().any(|row| row.id == excluded_id));
+    assert!(all.rows.iter().all(|row| row.id != removed_id));
+    assert!(all
+        .rows
+        .iter()
+        .any(|row| row.id == excluded_id && row.excluded));
+    for pair in all.rows.windows(2) {
+        let ordered = pair[0].reporting_date > pair[1].reporting_date
+            || (pair[0].reporting_date == pair[1].reporting_date && pair[0].id > pair[1].id);
+        assert!(ordered, "search rows are not newest/id-desc: {pair:?}");
+    }
+
+    let limited = search("corner", Some(1)).unwrap();
+    assert_eq!(limited.total, 4);
+    assert_eq!(limited.rows.len(), 1);
+    assert_eq!(limited.rows[0].id, all.rows[0].id);
+
+    // The effective merchant alias matches even though the raw description
+    // does not contain the alias.
+    let alias = search("hidden merchant", None).unwrap();
+    assert_eq!(alias.total, 1);
+    assert_eq!(alias.rows[0].merchant, "Hidden Merchant");
+    assert_eq!(
+        alias.rows[0].raw_description,
+        "Original Name raw description"
+    );
+
+    for bad in [
+        LedgerSearchRequest {
+            query: "   ".into(),
+            limit: None,
+        },
+        LedgerSearchRequest {
+            query: "x".repeat(121),
+            limit: None,
+        },
+        LedgerSearchRequest {
+            query: "corner".into(),
+            limit: Some(0),
+        },
+        LedgerSearchRequest {
+            query: "corner".into(),
+            limit: Some(51),
+        },
+    ] {
+        assert!(state
+            .with_db(|conn, _h, _s| search_ledger(conn, &bad))
+            .is_err());
+    }
+}
+
+#[test]
+fn card_cycles_compute_posted_spending_since_statement() {
+    let (_tmp, state) = setup();
+    let today = NaiveDate::from_ymd_opt(2026, 10, 23).unwrap();
+    let card = account(&state, "Cycle Card", "USD");
+    let no_statement = account(&state, "No Statement Card", "USD");
+    let manual = account(&state, "Manual Cycle Card", "USD");
+    let archived = account(&state, "Archived Cycle Card", "USD");
+    let checking = depository_account(
+        &state,
+        "Cycle Checking",
+        AccountType::Checking,
+        Some(500_000),
+    );
+
+    // Equal to the issue date and earlier: outside the cycle.
+    tx(
+        &state,
+        &card,
+        "2026-10-05",
+        100,
+        "purchase",
+        "On Issue Date",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-09-20",
+        200,
+        "purchase",
+        "Before Issue",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-06",
+        1_000,
+        "purchase",
+        "After Issue",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-10",
+        -300,
+        "refund",
+        "Cycle Refund",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let effective_id = tx(
+        &state,
+        &card,
+        "2026-10-07",
+        500,
+        "transfer",
+        "Type Corrected",
+        Some("Other"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    let excluded_id = tx(
+        &state,
+        &card,
+        "2026-10-08",
+        900,
+        "purchase",
+        "Excluded Row",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-09",
+        50,
+        "fee",
+        "Cycle Fee",
+        Some("Fees"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-13",
+        25,
+        "interest",
+        "Cycle Interest",
+        Some("Interest"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-11",
+        -2_000,
+        "payment",
+        "Cycle Payment",
+        None,
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-12",
+        700,
+        "purchase",
+        "Pending Row",
+        Some("Shopping"),
+        true,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-24",
+        1_100,
+        "purchase",
+        "After Today",
+        Some("Shopping"),
+        false,
+        false,
+        "USD",
+        None,
+        None,
+    );
+    tx(
+        &state,
+        &card,
+        "2026-10-14",
+        800,
+        "purchase",
+        "Foreign Currency Row",
+        Some("Travel"),
+        false,
+        false,
+        "EUR",
+        None,
+        None,
+    );
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "INSERT INTO transaction_overrides (transaction_id, merchant_alias, category, type_correction, excluded, notes, edited_at) \
+                 VALUES (?1, NULL, NULL, 'purchase', NULL, NULL, '2026-10-23T12:00:00Z')",
+                [&effective_id],
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            conn.execute(
+                "INSERT INTO transaction_overrides (transaction_id, merchant_alias, category, type_correction, excluded, notes, edited_at) \
+                 VALUES (?1, NULL, NULL, NULL, 1, NULL, '2026-10-23T12:00:00Z')",
+                [&excluded_id],
+            )
+            .map_err(|_| cardinal_lib::error::AppError::Database)?;
+            Ok(())
+        })
+        .unwrap();
+
+    let insert_provider_payment = |account_id: &str, issue: Option<&str>, closing: Option<&str>| {
+        state
+                .with_db(|conn, _h, _s| {
+                    conn.execute(
+                        "INSERT INTO payment_snapshots (id, account_id, next_due_date, minimum_due_minor, \
+                            statement_balance_minor, last_statement_issue_date, next_closing_date, retrieved_at, \
+                            provenance, source_connection_id) \
+                         VALUES (?1, ?2, '2026-10-28', 2500, 123000, ?3, ?4, \
+                            '2026-10-23T10:00:00Z', 'provider', NULL)",
+                        rusqlite::params![
+                            uuid::Uuid::new_v4().to_string(),
+                            account_id,
+                            issue,
+                            closing
+                        ],
+                    )
+                    .map_err(|_| cardinal_lib::error::AppError::Database)?;
+                    Ok(())
+                })
+                .unwrap();
+    };
+    insert_provider_payment(&card, Some("2026-10-05"), Some("2026-11-05"));
+    insert_provider_payment(&no_statement, None, Some("2026-11-20"));
+    manual_payment(
+        &state,
+        &manual,
+        Some("2026-10-28"),
+        Some(2_500),
+        Some(33_200),
+        Some("2026-11-15"),
+    );
+    state
+        .with_db(|conn, _h, _s| set_archived(conn, &archived, true))
+        .unwrap();
+
+    let view = state
+        .with_db(|conn, _h, _s| card_cycles(conn, today))
+        .unwrap();
+    assert_eq!(view.as_of_date, "2026-10-23");
+    assert!(view.cycles.iter().all(|cycle| cycle.account_id != checking));
+    assert!(view.cycles.iter().all(|cycle| cycle.account_id != archived));
+
+    let cycle = view
+        .cycles
+        .iter()
+        .find(|cycle| cycle.account_id == card)
+        .unwrap();
+    assert_eq!(cycle.currency, "USD");
+    assert_eq!(cycle.statement_issue_date.as_deref(), Some("2026-10-05"));
+    assert_eq!(cycle.next_closing_date.as_deref(), Some("2026-11-05"));
+    assert_eq!(cycle.spend_since_statement_minor, Some(1_275));
+    assert_eq!(cycle.row_count, 5);
+
+    let none = view
+        .cycles
+        .iter()
+        .find(|cycle| cycle.account_id == no_statement)
+        .unwrap();
+    assert_eq!(none.statement_issue_date, None);
+    assert_eq!(none.next_closing_date.as_deref(), Some("2026-11-20"));
+    assert_eq!(none.spend_since_statement_minor, None);
+    assert_eq!(none.row_count, 0);
+
+    let manual_cycle = view
+        .cycles
+        .iter()
+        .find(|cycle| cycle.account_id == manual)
+        .unwrap();
+    assert_eq!(manual_cycle.statement_issue_date, None);
+    assert_eq!(manual_cycle.spend_since_statement_minor, None);
+    assert_eq!(manual_cycle.row_count, 0);
 }

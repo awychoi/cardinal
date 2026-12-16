@@ -1,6 +1,7 @@
 import { BridgeError } from "../lib/bridge/errors";
 import {
   archiveMockAccount,
+  mockCardCycles,
   createMockAccount,
   mockAccounts,
   mockChooseImportFile,
@@ -11,7 +12,9 @@ import {
   mockExportCount,
   mockImportBatches,
   mockLedger,
+  mockLedgerSearch,
   mockManualPayment,
+  mockMerchantRulePreview,
   mockMerchantRules,
   mockRollbackImport,
   mockSetManualPayment,
@@ -115,6 +118,7 @@ const defaultSettings: Settings = {
   lastBackupStatus: null,
   dismissedNotices: [],
   overviewLayout: null,
+  closedMonths: [],
 };
 
 let settings: Settings = { ...defaultSettings };
@@ -292,6 +296,10 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       data = mockDashboard(mockState.mode, request.month);
       break;
     }
+    case "card_cycles":
+      requireUnlocked();
+      data = mockCardCycles();
+      break;
     case "spend_history": {
       requireUnlocked();
       const request = payload as { months?: number; endMonth?: string };
@@ -301,6 +309,12 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
     case "ledger_query": {
       requireUnlocked();
       data = mockLedger(payload as Parameters<typeof mockLedger>[0]);
+      break;
+    }
+    case "ledger_search": {
+      requireUnlocked();
+      const request = payload as { query: string; limit?: number };
+      data = mockLedgerSearch(request.query, request.limit);
       break;
     }
     case "transaction_detail":
@@ -347,6 +361,10 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
     case "merchant_rule_create":
       requireUnlocked();
       data = mockCreateMerchantRule(payload as Parameters<typeof mockCreateMerchantRule>[0]);
+      break;
+    case "merchant_rule_preview":
+      requireUnlocked();
+      data = mockMerchantRulePreview(payload as Parameters<typeof mockMerchantRulePreview>[0]);
       break;
     case "merchant_rule_update": {
       requireUnlocked();
@@ -398,8 +416,12 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       break;
     case "import_commit": {
       requireUnlocked();
-      const request = payload as { jobId: string; acceptReview: boolean };
-      data = mockCommitImport(request.jobId, request.acceptReview);
+      const request = payload as {
+        jobId: string;
+        mapping: Parameters<typeof mockCommitImport>[2];
+        acceptReview: boolean;
+      };
+      data = mockCommitImport(request.jobId, request.acceptReview, request.mapping);
       break;
     }
     case "import_cancel":

@@ -74,9 +74,10 @@ secret, and one access token per linked Item. The ledger stores only an opaque `
    `reconnect_required`; other failures record a sanitized error.
 5. **Update/Reconnect** uses Plaid update mode with the stored token and keeps the same Item.
 6. A connection without a local token offers **Link again…**, which creates a new Item.
-7. **Pause** stops sync but keeps the Item, token, cursor, and account mappings. **Resume**
-   re-enables sync with the same token, so it does not consume another Item slot. Pausing can also
-   delete the linked accounts' transaction rows while keeping the rest of the connection.
+7. **Pause** stops sync but keeps the Item, token, cursor, and account mappings; paused account
+   balances are hidden until **Resume** re-enables sync with the same token, so it does not consume
+   another Item slot. Pausing can also delete the linked accounts' transaction rows while keeping
+   the rest of the connection.
 8. **Unlink** marks an institution's accounts unlinked and revokes its Item; unlinking one account
    marks only that mapping. Sync skips unlinked mappings while the account, balance snapshots, and
    retained transaction history stay visible. The unlink confirmation can permanently delete the

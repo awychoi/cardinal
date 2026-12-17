@@ -557,10 +557,10 @@ export function ConnectionsSyncPanel({
           <p className="fine-print">
             Unlinking an institution stops its sync and requests removal of its Plaid Item; a later
             link creates a new Item. Pause keeps the Item and token so Resume can reuse them without
-            using another Trial slot. Unlinking one account stops sync for that account only. Pause
-            and unlink both ask whether to delete the affected transactions; account records and
-            balance history stay either way. Archive an unlinked account under All accounts to hide
-            it.
+            using another Trial slot; balances are hidden while paused. Unlinking one account stops
+            sync for that account only. Pause and unlink both ask whether to delete the affected
+            transactions; account records and balance history stay either way. Archive an unlinked
+            account under All accounts to hide it.
           </p>
           <table className="accounts-table">
             <caption className="sr-only">Provider connections</caption>

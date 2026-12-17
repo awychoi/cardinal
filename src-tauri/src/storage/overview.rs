@@ -409,7 +409,14 @@ pub fn overview(conn: &Connection, today: NaiveDate) -> AppResult<Overview> {
 
     for row in account_rows {
         let depository = is_depository_type(&row.account_type);
-        let balance = latest_balance(conn, &row.id)?;
+        let status = connection_status(conn, &row.id)?;
+        // Paused connections keep their Item for Resume, but their balances
+        // are deliberately hidden until sync resumes.
+        let balance = if status.as_deref() == Some("paused") {
+            None
+        } else {
+            latest_balance(conn, &row.id)?
+        };
         // Payment metadata belongs to credit products. A bank account has no
         // statement or minimum due, even if a legacy manual entry exists.
         let payment = if depository {
@@ -419,7 +426,6 @@ pub fn overview(conn: &Connection, today: NaiveDate) -> AppResult<Overview> {
             let manual = manual_payment(conn, &row.id)?;
             payment_info(today, provider.as_ref(), manual.as_ref())?
         };
-        let status = connection_status(conn, &row.id)?;
         let balance_age_days = balance.as_ref().and_then(|balance| {
             chrono::DateTime::parse_from_rfc3339(&balance.retrieved_at)
                 .ok()

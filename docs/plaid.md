@@ -114,7 +114,8 @@ and does not consume another Production Item slot or open a browser flow. Pause 
 connections that
 still have a stored token. The pause confirmation can also delete the transactions of the
 connection's linked accounts; deleting removes those rows permanently while keeping the Item,
-token, account mappings, and balance snapshots for Resume.
+token, account mappings, and balance snapshots for Resume. Account balances are hidden while the
+connection is paused and reappear when it resumes.
 
 ## Unlink an institution or an account
 

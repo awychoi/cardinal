@@ -895,6 +895,51 @@ fn pausing_can_delete_linked_account_transactions() {
     assert_eq!(status, "paused");
 }
 
+#[test]
+fn paused_connection_hides_account_balances_until_resume() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+    let credential_ref = uuid::Uuid::new_v4().to_string();
+    store_access_token(
+        state.credentials.as_ref(),
+        &credential_ref,
+        SecretString::new("test-only-plaid-token".into()),
+    )
+    .unwrap();
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "UPDATE connections SET provider = 'plaid', credential_ref = ?2 WHERE id = ?1",
+                rusqlite::params![connection, credential_ref],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    sync::pause(&state, &connection, false).unwrap();
+    let hidden = dashboard::get(&state, Some("2026-10".into())).unwrap();
+    assert_eq!(hidden.overview.accounts.len(), 2);
+    assert!(hidden
+        .overview
+        .accounts
+        .iter()
+        .all(
+            |account| account.connection_status.as_deref() == Some("paused")
+                && account.current_balance_minor.is_none()
+                && account.available_credit_minor.is_none()
+                && account.balance_retrieved_at.is_none()
+        ));
+
+    sync::resume(&state, &connection).unwrap();
+    let visible = dashboard::get(&state, Some("2026-10".into())).unwrap();
+    assert!(visible
+        .overview
+        .accounts
+        .iter()
+        .all(|account| account.current_balance_minor.is_some()));
+}
+
 struct RelinkedProvider {
     accounts: Vec<ProviderAccount>,
     changes: Vec<ProviderTransaction>,

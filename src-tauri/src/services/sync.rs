@@ -1402,7 +1402,7 @@ pub fn disconnect(
 /// Stops sync without removing the Plaid Item or its token. The cursor and
 /// account mappings stay, so resuming with update mode reuses the same Item
 /// instead of consuming another Trial slot.
-pub fn pause(state: &AppState, connection_id: &str) -> AppResult<()> {
+pub fn pause(state: &AppState, connection_id: &str, delete_transactions: bool) -> AppResult<i64> {
     let connection = connection_by_id(state, connection_id)?;
     if connection.provider != "plaid" {
         return Err(AppError::Blocked("only Plaid connections can be paused"));
@@ -1410,19 +1410,28 @@ pub fn pause(state: &AppState, connection_id: &str) -> AppResult<()> {
     if connection.status == "disconnected" {
         return Err(AppError::Blocked("this connection is disconnected"));
     }
-    if connection.status == "paused" {
-        return Ok(());
-    }
     load_access_token(state.credentials.as_ref(), &connection.credential_ref)?.ok_or(
         AppError::Blocked("this connection has no stored Plaid token to resume"),
     )?;
     state.with_db(|conn, _h, _s| {
-        conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE connections SET status = 'paused', sanitized_error = NULL, updated_at = ?2 \
              WHERE id = ?1",
             rusqlite::params![connection_id, now_rfc3339()],
         )?;
-        Ok(())
+        let deleted = if delete_transactions {
+            tx.execute(
+                "DELETE FROM transactions WHERE account_id IN (\
+                    SELECT account_id FROM account_sources \
+                    WHERE connection_id = ?1 AND unlinked_at IS NULL)",
+                [connection_id],
+            )?
+        } else {
+            0
+        };
+        tx.commit()?;
+        Ok(deleted as i64)
     })
 }
 

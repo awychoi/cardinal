@@ -111,7 +111,9 @@ Reuse preserves Trial capacity because `/item/remove` is permanent for the allow
 account mappings. The connection stays listed as **Paused** and still blocks a new link for the same
 institution. **Resume…** opens Plaid update mode with the stored token, so it reuses the same Item
 and does not consume another Production Item slot. Pause is offered for Plaid connections that
-still have a stored token.
+still have a stored token. The pause confirmation can also delete the transactions of the
+connection's linked accounts; deleting removes those rows permanently while keeping the Item,
+token, account mappings, and balance snapshots for Resume.
 
 ## Unlink an institution or an account
 

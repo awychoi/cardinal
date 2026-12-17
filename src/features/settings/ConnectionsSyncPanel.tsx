@@ -73,6 +73,7 @@ export function ConnectionsSyncPanel({
   const [confirmingConnection, setConfirmingConnection] = useState<{
     connectionId: string;
     deleteTransactions: boolean;
+    action: "unlink" | "pause";
   } | null>(null);
   const [confirmingAccount, setConfirmingAccount] = useState<{
     connectionId: string;
@@ -305,16 +306,22 @@ export function ConnectionsSyncPanel({
     }
   }
 
-  async function pauseConnection(connection: ConnectionView) {
+  async function pauseConnection(connection: ConnectionView, deleteTransactions: boolean) {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      await command("connection_pause", { connectionId: connection.id });
+      const result = await command("connection_pause", {
+        connectionId: connection.id,
+        deleteTransactions,
+      });
       setConfirmingConnection(null);
       setConfirmingAccount(null);
       setMessage(
-        `${connection.institutionName ?? "Connection"} paused. Resume uses the same Plaid Item; no new Trial slot is used.`,
+        `${connection.institutionName ?? "Connection"} paused. ${deletionSummary(
+          result.deletedTransactions,
+          deleteTransactions,
+        )} Resume uses the same Plaid Item; no new Trial slot is used.`,
       );
       await load();
       onSyncFinished();
@@ -532,9 +539,10 @@ export function ConnectionsSyncPanel({
           <p className="fine-print">
             Unlinking an institution stops its sync and requests removal of its Plaid Item; a later
             link creates a new Item. Pause keeps the Item and token so Resume can reuse them without
-            using another Trial slot. Unlinking one account stops sync for that account only. You
-            can also delete the affected transactions; account records and balance history stay
-            either way. Archive an unlinked account under All accounts to hide it.
+            using another Trial slot. Unlinking one account stops sync for that account only. Pause
+            and unlink both ask whether to delete the affected transactions; account records and
+            balance history stay either way. Archive an unlinked account under All accounts to hide
+            it.
           </p>
           <table className="accounts-table">
             <caption className="sr-only">Provider connections</caption>
@@ -717,13 +725,21 @@ export function ConnectionsSyncPanel({
                           <span className="fine-print">—</span>
                         )}
                         {!readOnly &&
+                        !connectionConfirmation &&
                         connection.provider === "plaid" &&
                         connection.hasToken &&
                         connection.status !== "paused" ? (
                           <Button
                             variant="ghost"
                             className="btn-small"
-                            onClick={() => void pauseConnection(connection)}
+                            onClick={() => {
+                              setConfirmingAccount(null);
+                              setConfirmingConnection({
+                                connectionId: connection.id,
+                                deleteTransactions: false,
+                                action: "pause",
+                              });
+                            }}
                             disabled={busy || linkActive}
                             title="Stop syncing but keep the Plaid Item and token so Resume can reuse them. This does not use another Trial slot."
                           >
@@ -733,7 +749,11 @@ export function ConnectionsSyncPanel({
                         {!readOnly ? (
                           connectionConfirmation ? (
                             <div className="unlink-confirm">
-                              <span>Unlink institution?</span>
+                              <span>
+                                {connectionConfirmation.action === "pause"
+                                  ? "Pause institution?"
+                                  : "Unlink institution?"}
+                              </span>
                               {linkedTransactionCount > 0 ? (
                                 <label className="checkbox-row">
                                   <input
@@ -752,18 +772,27 @@ export function ConnectionsSyncPanel({
                               ) : null}
                               <span className="button-row">
                                 <Button
-                                  variant="danger"
+                                  variant={
+                                    connectionConfirmation.action === "pause"
+                                      ? "secondary"
+                                      : "danger"
+                                  }
                                   className="btn-small"
                                   onClick={() =>
-                                    void unlinkInstitution(
-                                      connection,
-                                      connectionConfirmation.deleteTransactions,
-                                    )
+                                    connectionConfirmation.action === "pause"
+                                      ? void pauseConnection(
+                                          connection,
+                                          connectionConfirmation.deleteTransactions,
+                                        )
+                                      : void unlinkInstitution(
+                                          connection,
+                                          connectionConfirmation.deleteTransactions,
+                                        )
                                   }
                                   disabled={busy}
-                                  aria-label={`Confirm unlink ${institution}`}
+                                  aria-label={`Confirm ${connectionConfirmation.action} ${institution}`}
                                 >
-                                  Unlink
+                                  {connectionConfirmation.action === "pause" ? "Pause" : "Unlink"}
                                 </Button>{" "}
                                 <Button
                                   variant="ghost"
@@ -779,12 +808,14 @@ export function ConnectionsSyncPanel({
                             <Button
                               variant="ghost"
                               className="btn-small"
-                              onClick={() =>
+                              onClick={() => {
+                                setConfirmingAccount(null);
                                 setConfirmingConnection({
                                   connectionId: connection.id,
                                   deleteTransactions: false,
-                                })
-                              }
+                                  action: "unlink",
+                                });
+                              }}
                               disabled={busy || linkActive}
                               title="Stop syncing this institution and request removal of its Plaid Item. A later link creates a new Item; use Pause to keep it."
                               aria-label={`Unlink ${institution} institution`}

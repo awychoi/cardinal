@@ -1163,8 +1163,8 @@ export interface CommandDefs {
     response: { unlinked: boolean; deletedTransactions: number };
   };
   connection_pause: {
-    request: { connectionId: string };
-    response: { paused: boolean };
+    request: { connectionId: string; deleteTransactions?: boolean };
+    response: { paused: boolean; deletedTransactions: number };
   };
   plaid_status: { request: Record<string, never>; response: { plaid: PlaidStatus } };
   plaid_setup: { request: { environment: PlaidEnvironment }; response: { plaid: PlaidStatus } };
@@ -1287,7 +1287,12 @@ export const requestSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["req
       deleteTransactions: z.boolean().optional(),
     })
     .strict(),
-  connection_pause: z.object({ connectionId: z.string().min(1).max(64) }).strict(),
+  connection_pause: z
+    .object({
+      connectionId: z.string().min(1).max(64),
+      deleteTransactions: z.boolean().optional(),
+    })
+    .strict(),
   plaid_status: zEmpty,
   plaid_setup: zPlaidEnvironmentRequest,
   plaid_test: zPlaidEnvironmentRequest,
@@ -1361,7 +1366,9 @@ export const responseSchemas: { [K in CommandName]: z.ZodType<CommandDefs[K]["re
   connection_account_unlink: z
     .object({ unlinked: z.boolean(), deletedTransactions: z.number().int() })
     .strict(),
-  connection_pause: z.object({ paused: z.boolean() }).strict(),
+  connection_pause: z
+    .object({ paused: z.boolean(), deletedTransactions: z.number().int() })
+    .strict(),
   plaid_status: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_setup: z.object({ plaid: zPlaidStatus }).strict(),
   plaid_test: z.object({ plaid: zPlaidStatus }).strict(),

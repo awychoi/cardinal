@@ -808,7 +808,7 @@ fn pausing_plaid_connection_keeps_token_and_skips_sync() {
         })
         .unwrap();
 
-    sync::pause(&state, &connection_id).unwrap();
+    sync::pause(&state, &connection_id, false).unwrap();
     let status: String = state
         .with_db(|conn, _h, _s| {
             Ok(conn.query_row(
@@ -836,4 +836,45 @@ fn pausing_plaid_connection_keeps_token_and_skips_sync() {
     .is_err());
     let summary = sync::sync_now(&state, "manual").unwrap();
     assert_eq!(summary.skip_reason.as_deref(), Some("no_connections"));
+}
+
+#[test]
+fn pausing_can_delete_linked_account_transactions() {
+    let (_tmp, state, connection) = setup();
+    let provider = MockProvider::new(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap());
+    sync_connection_by_id_with_client(&state, &connection, &provider, "manual").unwrap();
+    let credential_ref = uuid::Uuid::new_v4().to_string();
+    store_access_token(
+        state.credentials.as_ref(),
+        &credential_ref,
+        SecretString::new("test-only-plaid-token".into()),
+    )
+    .unwrap();
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "UPDATE connections SET provider = 'plaid', credential_ref = ?2 WHERE id = ?1",
+                rusqlite::params![connection, credential_ref],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let kept = sync::pause(&state, &connection, false).unwrap();
+    assert_eq!(kept, 0);
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 3);
+    let deleted = sync::pause(&state, &connection, true).unwrap();
+    assert_eq!(deleted, 3);
+    assert_eq!(count(&state, "SELECT count(*) FROM transactions"), 0);
+    assert_eq!(count(&state, "SELECT count(*) FROM account_sources"), 2);
+    let status: String = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT status FROM connections WHERE id = ?1",
+                [&connection],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(status, "paused");
 }

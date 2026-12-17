@@ -782,15 +782,27 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
     }
     case "connection_pause": {
       requireUnlocked();
-      const { connectionId } = payload as { connectionId: string };
+      const { connectionId, deleteTransactions } = payload as {
+        connectionId: string;
+        deleteTransactions?: boolean;
+      };
       if (!mockPlaidConnection || mockPlaidConnection.id !== connectionId) {
         throw new BridgeError("not_found", "Connection not found.");
       }
       if (!mockPlaidConnection.hasToken) {
         throw new BridgeError("blocked", "This connection has no stored Plaid token.");
       }
-      mockPlaidConnection = { ...mockPlaidConnection, status: "paused" };
-      data = { paused: true };
+      const deletedTransactions = deleteTransactions
+        ? mockPlaidConnection.accounts.reduce((sum, account) => sum + account.transactionCount, 0)
+        : 0;
+      mockPlaidConnection = {
+        ...mockPlaidConnection,
+        status: "paused",
+        accounts: deleteTransactions
+          ? mockPlaidConnection.accounts.map((account) => ({ ...account, transactionCount: 0 }))
+          : mockPlaidConnection.accounts,
+      };
+      data = { paused: true, deletedTransactions };
       break;
     }
     case "connection_account_unlink": {

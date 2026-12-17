@@ -295,7 +295,9 @@ test.describe("settings sections (browser mock)", () => {
     await expect(page.getByText("No bank connected yet.")).toBeVisible();
   });
 
-  test("pauses and resumes a Plaid connection with the same Item", async ({ page }) => {
+  test("pauses, deletes transactions, and resumes a Plaid connection with the same Item", async ({
+    page,
+  }) => {
     await openUnlocked(page);
     await openAccountsTab(page, "Bank connections");
     await page.getByRole("button", { name: "Add Sandbox credentials…" }).click();
@@ -305,7 +307,9 @@ test.describe("settings sections (browser mock)", () => {
       timeout: 10_000,
     });
     await page.getByRole("button", { name: "Pause", exact: true }).click();
-    await expect(page.getByText(/Sandbox Bank paused/)).toBeVisible();
+    await page.getByRole("checkbox", { name: "Also delete 3 transactions" }).click();
+    await page.getByRole("button", { name: "Confirm pause Sandbox Bank" }).click();
+    await expect(page.getByText(/Sandbox Bank paused\. Deleted 3 transactions\./)).toBeVisible();
     await expect(page.getByRole("button", { name: "Resume…" })).toBeVisible();
 
     // Paused connections still block a duplicate Item.

@@ -108,13 +108,19 @@ describe("ConnectionsSyncPanel", () => {
           });
         }
         case "connection_pause": {
-          const { connectionId } = payload as { connectionId: string };
+          const { connectionId, deleteTransactions } = payload as {
+            connectionId: string;
+            deleteTransactions?: boolean;
+          };
           status = statusWith(
             status.connections.map((item) =>
               item.id === connectionId ? { ...item, status: "paused" } : item,
             ),
           );
-          return Promise.resolve({ paused: true });
+          return Promise.resolve({
+            paused: true,
+            deletedTransactions: deleteTransactions ? 2 : 0,
+          });
         }
         case "plaid_reconnect": {
           const { connectionId } = payload as { connectionId: string };
@@ -229,8 +235,13 @@ describe("ConnectionsSyncPanel", () => {
 
     expect(await screen.findByText("Sandbox Bank")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(command).not.toHaveBeenCalledWith("connection_pause", expect.anything());
+    await user.click(screen.getByRole("button", { name: "Confirm pause Sandbox Bank" }));
     await waitFor(() =>
-      expect(command).toHaveBeenCalledWith("connection_pause", { connectionId: "conn-1" }),
+      expect(command).toHaveBeenCalledWith("connection_pause", {
+        connectionId: "conn-1",
+        deleteTransactions: false,
+      }),
     );
     expect(await screen.findByText(/Sandbox Bank paused/)).toBeInTheDocument();
     const resume = await screen.findByRole("button", { name: "Resume…" });
@@ -241,6 +252,25 @@ describe("ConnectionsSyncPanel", () => {
     await waitFor(() =>
       expect(command).toHaveBeenCalledWith("plaid_reconnect", { connectionId: "conn-1" }),
     );
+  });
+
+  it("deletes transactions when asked while pausing", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByText("Sandbox Bank")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await user.click(screen.getByRole("checkbox", { name: "Also delete 2 transactions" }));
+    await user.click(screen.getByRole("button", { name: "Confirm pause Sandbox Bank" }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith("connection_pause", {
+        connectionId: "conn-1",
+        deleteTransactions: true,
+      }),
+    );
+    expect(
+      await screen.findByText(/Sandbox Bank paused\. Deleted 2 transactions\./),
+    ).toBeInTheDocument();
   });
 
   it("shows linked accounts without unlink controls in read-only mode", async () => {

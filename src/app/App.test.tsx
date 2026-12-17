@@ -64,6 +64,22 @@ describe("app shell", () => {
     await waitFor(() => expect(document.getElementById("main-content")).toHaveFocus());
   });
 
+  it("keeps the sidebar net position visible on the Overview view", async () => {
+    const user = await unlock();
+    const side = () => document.querySelector(".side-net");
+    expect(side()).not.toBeNull();
+    expect(side()).toHaveTextContent("Net position");
+
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    await user.click(within(nav).getByRole("button", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts", level: 1 });
+    expect(side()).not.toBeNull();
+
+    await user.click(within(nav).getByRole("button", { name: "Overview" }));
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(side()).not.toBeNull();
+  });
+
   it("locks again and clears the unlocked view", async () => {
     const user = await unlock();
     await user.click(screen.getByRole("button", { name: "Lock now" }));

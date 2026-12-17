@@ -761,7 +761,7 @@ export function AppShell({
       {sidebar ? (
         <aside className="sidebar" aria-label="Sidebar">
           <div className="sidebar-head">{brand}</div>
-          {view === "overview" ? null : sideNet}
+          {sideNet}
           {navigation}
           <div className="side-foot">
             <div className="side-controls">

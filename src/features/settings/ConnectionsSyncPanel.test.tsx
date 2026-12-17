@@ -107,6 +107,27 @@ describe("ConnectionsSyncPanel", () => {
             deletedTransactions: deleteTransactions ? 2 : 0,
           });
         }
+        case "connection_pause": {
+          const { connectionId } = payload as { connectionId: string };
+          status = statusWith(
+            status.connections.map((item) =>
+              item.id === connectionId ? { ...item, status: "paused" } : item,
+            ),
+          );
+          return Promise.resolve({ paused: true });
+        }
+        case "plaid_reconnect": {
+          const { connectionId } = payload as { connectionId: string };
+          return Promise.resolve({
+            link: {
+              state: "waiting",
+              message: "Resume the Sandbox Item in your browser.",
+              connectionId,
+              expiresAt: "2026-10-24T00:30:00Z",
+              environment: "sandbox",
+            },
+          });
+        }
         default:
           return Promise.reject(new Error(`Unexpected command: ${name}`));
       }
@@ -200,6 +221,26 @@ describe("ConnectionsSyncPanel", () => {
     expect(
       await screen.findByText(/Sandbox Bank unlinked\. Deleted 2 transactions\./),
     ).toBeInTheDocument();
+  });
+
+  it("pauses a Plaid connection and resumes it without creating a new link", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByText("Sandbox Bank")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith("connection_pause", { connectionId: "conn-1" }),
+    );
+    expect(await screen.findByText(/Sandbox Bank paused/)).toBeInTheDocument();
+    const resume = await screen.findByRole("button", { name: "Resume…" });
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+
+    await user.click(resume);
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith("plaid_reconnect", { connectionId: "conn-1" }),
+    );
   });
 
   it("shows linked accounts without unlink controls in read-only mode", async () => {

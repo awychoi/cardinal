@@ -92,6 +92,8 @@ export function connectionLabel(status: string | null, sourceKind: string): stri
       return "Disconnected";
     case "unlinked":
       return "Unlinked";
+    case "paused":
+      return "Paused";
     default:
       return "Connection unknown";
   }

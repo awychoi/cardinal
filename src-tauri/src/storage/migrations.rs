@@ -52,6 +52,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "account_unlink_event",
         sql: include_str!("../../migrations/0007_account_unlink_event.sql"),
     },
+    Migration {
+        version: 8,
+        name: "paused_connections",
+        sql: include_str!("../../migrations/0008_paused_connections.sql"),
+    },
 ];
 
 pub fn supported_schema_version() -> u32 {
@@ -149,7 +154,7 @@ pub fn run_migrations(
         |row| row.get(0),
     )?;
 
-    // Migration 5 rebuilds the accounts table. Foreign-key actions are
+    // Migrations 5 and 8 rebuild parent tables. Foreign-key actions are
     // disabled for the DDL and verified again below, because dropping a parent
     // table with enforcement on performs an implicit delete that cascades.
     let fk_on = foreign_keys_enabled(conn)?;
@@ -208,7 +213,7 @@ mod tests {
 
     #[test]
     fn supported_version_matches_latest_migration() {
-        assert_eq!(supported_schema_version(), 7);
+        assert_eq!(supported_schema_version(), 8);
         assert_eq!(MIGRATIONS[0].version, 1);
         assert_eq!(MIGRATIONS[1].version, 2);
         assert_eq!(MIGRATIONS[2].version, 3);
@@ -219,6 +224,8 @@ mod tests {
         assert!(!checksum(MIGRATIONS[5].sql).is_empty());
         assert_eq!(MIGRATIONS[6].version, 7);
         assert!(!checksum(MIGRATIONS[6].sql).is_empty());
+        assert_eq!(MIGRATIONS[7].version, 8);
+        assert!(!checksum(MIGRATIONS[7].sql).is_empty());
     }
 
     #[test]
@@ -303,6 +310,59 @@ mod tests {
             "INSERT INTO security_events (id, event_type, outcome, created_at, metadata_json) \
              VALUES ('22222222-2222-4222-8222-222222222222', 'account_unlinked', 'info', \
                 '2026-01-01T00:00:00Z', NULL)",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn paused_connection_migration_preserves_children_and_allows_paused() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        for migration in &MIGRATIONS[..7] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO accounts (id, issuer, display_name, last_four, account_type, currency, \
+                credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
+             VALUES ('11111111-1111-4111-8111-111111111111', 'Sandbox Bank', 'Sandbox Card', '1111', \
+                'credit_card', 'USD', 500000, 1, 0, 'provider', '2026-01-01T00:00:00Z', \
+                '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, provider, environment, institution_name, credential_ref, \
+                status, created_at, updated_at) \
+             VALUES ('22222222-2222-4222-8222-222222222222', 'plaid', 'sandbox', 'Sandbox Bank', \
+                '33333333-3333-4333-8333-333333333333', 'healthy', '2026-01-01T00:00:00Z', \
+                '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_sources (id, account_id, connection_id, provider_account_id, \
+                provider_mask, linked_at) \
+             VALUES ('44444444-4444-4444-8444-444444444444', \
+                '11111111-1111-4111-8111-111111111111', \
+                '22222222-2222-4222-8222-222222222222', 'provider-account', '1111', \
+                '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        set_foreign_keys(&conn, false).unwrap();
+        conn.execute_batch(MIGRATIONS[7].sql).unwrap();
+        set_foreign_keys(&conn, true).unwrap();
+
+        assert!(!foreign_key_violation(&conn).unwrap());
+        let children: i64 = conn
+            .query_row("SELECT count(*) FROM account_sources", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(children, 1, "the rebuild must not cascade into children");
+        conn.execute(
+            "UPDATE connections SET status = 'paused' \
+             WHERE id = '22222222-2222-4222-8222-222222222222'",
             [],
         )
         .unwrap();

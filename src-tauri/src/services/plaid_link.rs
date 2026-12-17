@@ -181,7 +181,8 @@ fn provider_app_error(error: crate::providers::ProviderError) -> AppError {
 /// public token: if the public token is not exchanged, no duplicate Item is
 /// created and no Trial Item slot is consumed. Restored links that have no
 /// local token (`newlink-…`) are intentionally exempt so the documented
-/// "link again" recovery still works. Disconnected connections are exempt too.
+/// "link again" recovery still works. Disconnected connections are exempt too;
+/// paused connections still own their Item, so they are not exempt.
 pub fn active_connection_for_institution(
     state: &AppState,
     environment: PlaidEnvironment,
@@ -454,7 +455,7 @@ fn finish_link<R: tauri::Runtime>(
             &state,
             "duplicate",
             Some(format!(
-                "{existing_name} is already connected. No Plaid access token was requested, so no duplicate Item was created. Use Update or Reconnect on the existing connection instead."
+                "{existing_name} is already connected. No Plaid access token was requested, so no duplicate Item was created. Use Update, Reconnect, or Resume on the existing connection instead."
             )),
             None,
         );
@@ -540,10 +541,10 @@ pub fn start_reconnect<R: tauri::Runtime>(
     if status == "disconnected" {
         return Err(AppError::Blocked("this connection is disconnected"));
     }
-    let action = if status == "healthy" {
-        "Update"
-    } else {
-        "Reconnect"
+    let action = match status.as_str() {
+        "healthy" => "Update",
+        "paused" => "Resume",
+        _ => "Reconnect",
     };
     let environment = PlaidEnvironment::parse(&environment)
         .ok_or(AppError::Blocked("unsupported Plaid environment"))?;

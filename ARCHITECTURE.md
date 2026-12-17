@@ -74,13 +74,15 @@ secret, and one access token per linked Item. The ledger stores only an opaque `
    `reconnect_required`; other failures record a sanitized error.
 5. **Update/Reconnect** uses Plaid update mode with the stored token and keeps the same Item.
 6. A connection without a local token offers **Link again…**, which creates a new Item.
-7. **Unlink** marks an institution's accounts unlinked and revokes its Item; unlinking one account
+7. **Pause** stops sync but keeps the Item, token, cursor, and account mappings. **Resume** uses
+   update mode with the same token, so it does not consume another Item slot.
+8. **Unlink** marks an institution's accounts unlinked and revokes its Item; unlinking one account
    marks only that mapping. Sync skips unlinked mappings while the account, balance snapshots, and
    retained transaction history stay visible. The unlink confirmation can permanently delete the
    affected transaction rows.
 
 Scheduled sync targets 08:00 and 20:00 local time and never runs while the vault is locked.
-Connections are `healthy`, `reconnect_required`, `error`, or `disconnected`. See
+Connections are `healthy`, `reconnect_required`, `error`, `paused`, or `disconnected`. See
 [docs/plaid.md](docs/plaid.md) for setup and limits.
 
 ## Backups and restore

@@ -637,7 +637,7 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
           mockPlaidLink = {
             ...mockPlaidLink,
             state: "duplicate",
-            message: `${mockPlaidConnection.institutionName} is already connected. No Plaid access token was requested, so no duplicate Item was created. Use Update or Reconnect on the existing connection instead.`,
+            message: `${mockPlaidConnection.institutionName} is already connected. No Plaid access token was requested, so no duplicate Item was created. Use Update, Reconnect, or Resume on the existing connection instead.`,
             connectionId: null,
           };
         } else {
@@ -717,7 +717,12 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       requireUnlocked();
       const environment: PlaidEnvironment =
         mockPlaidConnection?.environment === "production" ? "production" : "sandbox";
-      const action = mockPlaidConnection?.status === "healthy" ? "Update" : "Reconnect";
+      const action =
+        mockPlaidConnection?.status === "healthy"
+          ? "Update"
+          : mockPlaidConnection?.status === "paused"
+            ? "Resume"
+            : "Reconnect";
       mockPlaidLink = {
         state: "waiting",
         message: `${action} the ${environment === "production" ? "Trial / Production" : "Sandbox"} Item in your browser.`,
@@ -773,6 +778,19 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
         mockPlaidConnection = null;
       }
       data = { deleted: true, deletedTransactions: disconnectDeletedTransactions };
+      break;
+    }
+    case "connection_pause": {
+      requireUnlocked();
+      const { connectionId } = payload as { connectionId: string };
+      if (!mockPlaidConnection || mockPlaidConnection.id !== connectionId) {
+        throw new BridgeError("not_found", "Connection not found.");
+      }
+      if (!mockPlaidConnection.hasToken) {
+        throw new BridgeError("blocked", "This connection has no stored Plaid token.");
+      }
+      mockPlaidConnection = { ...mockPlaidConnection, status: "paused" };
+      data = { paused: true };
       break;
     }
     case "connection_account_unlink": {

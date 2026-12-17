@@ -265,7 +265,8 @@ fn sync_all_inner(state: &AppState, trigger: &str) -> AppResult<SyncSummary> {
 fn load_connections(conn: &Connection) -> AppResult<Vec<ConnectionRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, provider, environment, institution_name, cursor, status, credential_ref \
-         FROM connections WHERE status <> 'disconnected' ORDER BY institution_name, id",
+         FROM connections WHERE status NOT IN ('disconnected', 'paused') \
+         ORDER BY institution_name, id",
     )?;
     let rows = stmt
         .query_map([], |row| {
@@ -313,6 +314,9 @@ fn sync_connection(
         return Err(AppError::Blocked(
             "this connection must be reconnected before it can sync",
         ));
+    }
+    if connection.status == "paused" {
+        return Err(AppError::Blocked("this connection is paused"));
     }
     let client = provider_for(state, connection)?;
     let result = sync_connection_with_client(state, connection, client.as_ref(), trigger);
@@ -810,6 +814,9 @@ pub fn sync_connection_with_client(
         return Err(AppError::Blocked(
             "this connection must be reconnected before it can sync",
         ));
+    }
+    if connection.status == "paused" {
+        return Err(AppError::Blocked("this connection is paused"));
     }
     let mut run = start_run(state, connection, trigger)?;
     let mut result = ConnectionSyncResult {
@@ -1389,6 +1396,33 @@ pub fn disconnect(
         );
         tx.commit()?;
         Ok(deleted as i64)
+    })
+}
+
+/// Stops sync without removing the Plaid Item or its token. The cursor and
+/// account mappings stay, so resuming with update mode reuses the same Item
+/// instead of consuming another Trial slot.
+pub fn pause(state: &AppState, connection_id: &str) -> AppResult<()> {
+    let connection = connection_by_id(state, connection_id)?;
+    if connection.provider != "plaid" {
+        return Err(AppError::Blocked("only Plaid connections can be paused"));
+    }
+    if connection.status == "disconnected" {
+        return Err(AppError::Blocked("this connection is disconnected"));
+    }
+    if connection.status == "paused" {
+        return Ok(());
+    }
+    load_access_token(state.credentials.as_ref(), &connection.credential_ref)?.ok_or(
+        AppError::Blocked("this connection has no stored Plaid token to resume"),
+    )?;
+    state.with_db(|conn, _h, _s| {
+        conn.execute(
+            "UPDATE connections SET status = 'paused', sanitized_error = NULL, updated_at = ?2 \
+             WHERE id = ?1",
+            rusqlite::params![connection_id, now_rfc3339()],
+        )?;
+        Ok(())
     })
 }
 

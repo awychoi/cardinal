@@ -26,6 +26,9 @@ function connectionStatusView(connection: ConnectionView): {
   if (connection.status === "reconnect_required") {
     return { label: "reconnect required", className: "status-pill status-danger" };
   }
+  if (connection.status === "paused") {
+    return { label: "paused", className: "status-pill status-warn" };
+  }
   // A restored connection that kept its Item is healthy but has no cursor yet.
   // It resyncs automatically with the same Plaid Item.
   if (connection.status === "healthy" && !connection.hasCursor) {
@@ -124,7 +127,7 @@ export function ConnectionsSyncPanel({
           } else if (result.link.state === "duplicate") {
             setMessage(
               result.link.message ??
-                "This bank is already connected. Use Update or Reconnect instead of linking it again.",
+                "This bank is already connected. Use Update, Reconnect, or Resume instead of linking it again.",
             );
             setError(null);
             await load();
@@ -302,6 +305,26 @@ export function ConnectionsSyncPanel({
     }
   }
 
+  async function pauseConnection(connection: ConnectionView) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("connection_pause", { connectionId: connection.id });
+      setConfirmingConnection(null);
+      setConfirmingAccount(null);
+      setMessage(
+        `${connection.institutionName ?? "Connection"} paused. Resume uses the same Plaid Item; no new Trial slot is used.`,
+      );
+      await load();
+      onSyncFinished();
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runSync() {
     setBusy(true);
     setError(null);
@@ -338,6 +361,7 @@ export function ConnectionsSyncPanel({
   }
 
   const connections = status?.connections ?? [];
+  const activeConnections = connections.filter((connection) => connection.status !== "paused");
   const runs = status?.recentRuns ?? [];
   const environmentConnections = connections.filter(
     (connection) => connectionEnvironment(connection.environment) === environment,
@@ -417,8 +441,8 @@ export function ConnectionsSyncPanel({
           </p>
           {environmentConnections.length > 0 ? (
             <p className="inline-notice" role="note">
-              Already connected here? Use <strong>Update…</strong> or <strong>Reconnect…</strong>{" "}
-              below. Only one active Plaid Item per institution is allowed.
+              Already connected here? Use <strong>Update…</strong>, <strong>Reconnect…</strong>, or{" "}
+              <strong>Resume…</strong> below. Only one active Plaid Item per institution is allowed.
             </p>
           ) : null}
           <div className="button-row">
@@ -488,7 +512,7 @@ export function ConnectionsSyncPanel({
         <Button
           variant="secondary"
           onClick={runSync}
-          disabled={busy || connections.length === 0 || readOnly}
+          disabled={busy || activeConnections.length === 0 || readOnly}
         >
           {busy ? "Syncing…" : "Sync now"}
         </Button>
@@ -506,10 +530,11 @@ export function ConnectionsSyncPanel({
       ) : (
         <>
           <p className="fine-print">
-            Unlinking an institution stops its sync and requests removal of its Plaid Item.
-            Unlinking one account stops sync for that account only. You can also delete the affected
-            transactions; account records and balance history stay either way. Archive an unlinked
-            account under All accounts to hide it.
+            Unlinking an institution stops its sync and requests removal of its Plaid Item; a later
+            link creates a new Item. Pause keeps the Item and token so Resume can reuse them without
+            using another Trial slot. Unlinking one account stops sync for that account only. You
+            can also delete the affected transactions; account records and balance history stay
+            either way. Archive an unlinked account under All accounts to hide it.
           </p>
           <table className="accounts-table">
             <caption className="sr-only">Provider connections</caption>
@@ -660,10 +685,16 @@ export function ConnectionsSyncPanel({
                               title={
                                 connection.status === "healthy"
                                   ? "Use Plaid update mode to add accounts or refresh this Item. This reuses the existing Item; it does not create another one."
-                                  : "Repair this Item in Plaid update mode without creating another Item."
+                                  : connection.status === "paused"
+                                    ? "Resume syncing with the stored Plaid Item. This reuses the same Item and token; it does not create another one."
+                                    : "Repair this Item in Plaid update mode without creating another Item."
                               }
                             >
-                              {connection.status === "healthy" ? "Update…" : "Reconnect…"}
+                              {connection.status === "healthy"
+                                ? "Update…"
+                                : connection.status === "paused"
+                                  ? "Resume…"
+                                  : "Reconnect…"}
                             </Button>
                           ) : (
                             <Button
@@ -685,6 +716,20 @@ export function ConnectionsSyncPanel({
                         ) : (
                           <span className="fine-print">—</span>
                         )}
+                        {!readOnly &&
+                        connection.provider === "plaid" &&
+                        connection.hasToken &&
+                        connection.status !== "paused" ? (
+                          <Button
+                            variant="ghost"
+                            className="btn-small"
+                            onClick={() => void pauseConnection(connection)}
+                            disabled={busy || linkActive}
+                            title="Stop syncing but keep the Plaid Item and token so Resume can reuse them. This does not use another Trial slot."
+                          >
+                            Pause
+                          </Button>
+                        ) : null}
                         {!readOnly ? (
                           connectionConfirmation ? (
                             <div className="unlink-confirm">
@@ -741,7 +786,7 @@ export function ConnectionsSyncPanel({
                                 })
                               }
                               disabled={busy || linkActive}
-                              title="Stop syncing this institution and request removal of its Plaid Item. Account and balance history stay."
+                              title="Stop syncing this institution and request removal of its Plaid Item. A later link creates a new Item; use Pause to keep it."
                               aria-label={`Unlink ${institution} institution`}
                             >
                               Unlink…

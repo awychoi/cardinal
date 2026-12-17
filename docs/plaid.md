@@ -70,9 +70,11 @@ on an accidental second link.
 - Rust reads the institution from `/link/token/get` and checks active connections before
   `/item/public_token/exchange`.
 - If the institution is already connected, the exchange is refused, no access token is requested,
-  and no Item is created. The event is recorded and the UI points to **Update…** / **Reconnect…**.
+  and no Item is created. The event is recorded and the UI points to **Update…**, **Reconnect…**, or
+  **Resume…**.
 - A `disconnected` connection, or a restored connection with no local token, is exempt so a fresh
   link can repair it.
+- A `paused` connection still owns its Item, so it is not exempt.
 - The guard applies to new links only. Duplicates created by an older build remain until handled
   outside the flow.
 
@@ -103,12 +105,21 @@ Item:
 Reuse preserves Trial capacity because `/item/remove` is permanent for the allowance. See
 [backups.md](backups.md) for the restore flow.
 
+## Pause and resume
+
+**Pause** stops manual and scheduled sync but keeps the Plaid Item, its access token, cursor, and
+account mappings. The connection stays listed as **Paused** and still blocks a new link for the same
+institution. **Resume…** opens Plaid update mode with the stored token, so it reuses the same Item
+and does not consume another Production Item slot. Pause is offered for Plaid connections that
+still have a stored token.
+
 ## Unlink an institution or an account
 
 **Unlink…** on an institution deletes its access token from the Keychain, attempts `/item/remove`
 against the connection's environment, marks the connection disconnected, and marks its linked
 accounts unlinked. A remote failure does not leave a local token behind. For a real Item, confirm in
-the Plaid Dashboard that the Item is gone; only `/item/remove` stops subscription billing.
+the Plaid Dashboard that the Item is gone; only `/item/remove` stops subscription billing. Use
+**Pause** instead when you may reconnect later, because a removed Item cannot be reused.
 
 Open the account list in an institution row to unlink one account. The confirmation also asks
 whether to delete the affected transactions: an account unlink deletes that account's transactions,

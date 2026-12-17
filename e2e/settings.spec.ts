@@ -294,4 +294,28 @@ test.describe("settings sections (browser mock)", () => {
     await expect(page.getByText("Sandbox Bank unlinked.")).toBeVisible();
     await expect(page.getByText("No bank connected yet.")).toBeVisible();
   });
+
+  test("pauses and resumes a Plaid connection with the same Item", async ({ page }) => {
+    await openUnlocked(page);
+    await openAccountsTab(page, "Bank connections");
+    await page.getByRole("button", { name: "Add Sandbox credentials…" }).click();
+    await page.getByRole("button", { name: "Link a Sandbox institution…" }).click();
+
+    await expect(page.getByRole("cell", { name: "Sandbox Bank", exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(page.getByText(/Sandbox Bank paused/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Resume…" })).toBeVisible();
+
+    // Paused connections still block a duplicate Item.
+    await page.getByRole("button", { name: "Link a Sandbox institution…" }).click();
+    await expect(page.getByText(/Sandbox Bank is already connected/)).toBeVisible({
+      timeout: 8_000,
+    });
+
+    await page.getByRole("button", { name: "Resume…" }).click();
+    await expect(page.getByText(/Sandbox Item updated/)).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByRole("button", { name: "Update…" })).toBeVisible();
+  });
 });

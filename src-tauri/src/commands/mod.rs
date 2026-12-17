@@ -262,6 +262,12 @@ struct UnlinkedView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct PausedView {
+    paused: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CancelledView {
     cancelled: bool,
 }
@@ -997,6 +1003,12 @@ pub fn execute<R: tauri::Runtime>(
                 unlinked: true,
                 deleted_transactions,
             })
+        }
+        "connection_pause" => {
+            state.require_real("pause a provider in demo mode")?;
+            let payload: ConnectionIdPayload = request.decode_payload()?;
+            sync::pause(state, &payload.connection_id)?;
+            GatewayResponse::ok(PausedView { paused: true })
         }
         "security_events_list" => {
             let payload: EventsPayload = request.decode_payload()?;

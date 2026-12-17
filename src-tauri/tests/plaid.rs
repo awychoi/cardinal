@@ -276,3 +276,28 @@ fn active_duplicate_institution_is_detected_before_exchange() {
     .unwrap()
     .is_none());
 }
+
+#[test]
+fn paused_connection_still_blocks_a_duplicate_item() {
+    let (_tmp, state) = state_with_vault();
+    let credential_ref = uuid::Uuid::new_v4().to_string();
+    let paused = insert_connection(
+        &state,
+        "sandbox",
+        Some("ins_paused"),
+        Some("Paused Bank"),
+        "paused",
+        &credential_ref,
+    );
+    let found = plaid_link::active_connection_for_institution(
+        &state,
+        PlaidEnvironment::Sandbox,
+        Some("ins_paused"),
+        Some("Paused Bank"),
+    )
+    .unwrap();
+    assert_eq!(
+        found.as_ref().map(|(id, _name)| id.as_str()),
+        Some(paused.as_str())
+    );
+}

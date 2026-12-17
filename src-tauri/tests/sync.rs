@@ -2,6 +2,7 @@
 //! removals, partial streams, lock-during-sync, and connection isolation.
 
 use cardinal_lib::providers::mock::MockProvider;
+use cardinal_lib::providers::plaid::{load_access_token, store_access_token};
 use cardinal_lib::providers::{
     Capability, LiabilitiesResult, ProviderAccount, ProviderBalance, ProviderCapabilities,
     ProviderClient, ProviderResult, ProviderTransaction, TransactionsPage,
@@ -777,4 +778,62 @@ fn disconnecting_institution_can_delete_linked_account_transactions() {
         "accounts and balance history stay"
     );
     assert_eq!(count(&state, "SELECT count(*) FROM balance_snapshots"), 2);
+}
+
+#[test]
+fn pausing_plaid_connection_keeps_token_and_skips_sync() {
+    let (_tmp, state, mock_connection) = setup();
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute("DELETE FROM connections WHERE id = ?1", [&mock_connection])?;
+            Ok(())
+        })
+        .unwrap();
+    let credential_ref = uuid::Uuid::new_v4().to_string();
+    store_access_token(
+        state.credentials.as_ref(),
+        &credential_ref,
+        SecretString::new("test-only-plaid-token".into()),
+    )
+    .unwrap();
+    let connection_id = uuid::Uuid::new_v4().to_string();
+    state
+        .with_db(|conn, _h, _s| {
+            conn.execute(
+                "INSERT INTO connections (id, provider, environment, institution_name, credential_ref, status, created_at, updated_at) \
+                 VALUES (?1, 'plaid', 'sandbox', 'Sandbox Bank', ?2, 'healthy', '2026-10-23T12:00:00Z', '2026-10-23T12:00:00Z')",
+                rusqlite::params![connection_id, credential_ref],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    sync::pause(&state, &connection_id).unwrap();
+    let status: String = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT status FROM connections WHERE id = ?1",
+                [&connection_id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(status, "paused");
+    assert!(
+        load_access_token(state.credentials.as_ref(), &credential_ref)
+            .unwrap()
+            .is_some()
+    );
+    let connections = sync::list_connections(&state).unwrap();
+    assert_eq!(connections.len(), 1);
+    assert_eq!(connections[0].status, "paused");
+    assert!(sync_connection_by_id_with_client(
+        &state,
+        &connection_id,
+        &MockProvider::default(),
+        "manual"
+    )
+    .is_err());
+    let summary = sync::sync_now(&state, "manual").unwrap();
+    assert_eq!(summary.skip_reason.as_deref(), Some("no_connections"));
 }

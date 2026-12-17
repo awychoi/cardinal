@@ -836,6 +836,22 @@ fn pausing_plaid_connection_keeps_token_and_skips_sync() {
     .is_err());
     let summary = sync::sync_now(&state, "manual").unwrap();
     assert_eq!(summary.skip_reason.as_deref(), Some("no_connections"));
+    sync::resume(&state, &connection_id).unwrap();
+    let status: String = state
+        .with_db(|conn, _h, _s| {
+            Ok(conn.query_row(
+                "SELECT status FROM connections WHERE id = ?1",
+                [&connection_id],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(status, "healthy");
+    assert!(
+        load_access_token(state.credentials.as_ref(), &credential_ref)
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]

@@ -467,10 +467,12 @@ fn legacy_account_candidates(
            AND c.environment = ?2 \
            AND c.status = 'disconnected' \
            AND c.id <> ?3 \
-           AND s.unlinked_at IS NOT NULL \
            AND a.source_kind = 'provider' \
-           AND NOT EXISTS (SELECT 1 FROM account_sources active \
-                           WHERE active.account_id = a.id AND active.unlinked_at IS NULL) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM account_sources active \
+             JOIN connections active_connection ON active_connection.id = active.connection_id \
+             WHERE active.account_id = a.id AND active_connection.status <> 'disconnected' \
+           ) \
            AND ( \
              (?4 IS NOT NULL AND c.institution_id IS NOT NULL AND c.institution_id = ?4) \
              OR (c.institution_name IS NOT NULL AND ?5 IS NOT NULL \
@@ -1737,6 +1739,29 @@ pub fn pause(state: &AppState, connection_id: &str, delete_transactions: bool) -
         };
         tx.commit()?;
         Ok(deleted as i64)
+    })
+}
+
+/// Re-enables a paused connection. The stored token and Item are still valid;
+/// no browser update flow or new Item is needed.
+pub fn resume(state: &AppState, connection_id: &str) -> AppResult<()> {
+    let connection = connection_by_id(state, connection_id)?;
+    if connection.provider != "plaid" {
+        return Err(AppError::Blocked("only Plaid connections can be resumed"));
+    }
+    if connection.status != "paused" {
+        return Err(AppError::Blocked("this connection is not paused"));
+    }
+    load_access_token(state.credentials.as_ref(), &connection.credential_ref)?.ok_or(
+        AppError::Blocked("this connection has no stored Plaid token to resume"),
+    )?;
+    state.with_db(|conn, _h, _s| {
+        conn.execute(
+            "UPDATE connections SET status = 'healthy', sanitized_error = NULL, updated_at = ?2 \
+             WHERE id = ?1 AND status = 'paused'",
+            rusqlite::params![connection_id, now_rfc3339()],
+        )?;
+        Ok(())
     })
 }
 

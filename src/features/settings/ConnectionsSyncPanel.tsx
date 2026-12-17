@@ -236,6 +236,24 @@ export function ConnectionsSyncPanel({
     }
   }
 
+  async function resumeConnection(connection: ConnectionView) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await command("connection_resume", { connectionId: connection.id });
+      setMessage(
+        `${connection.institutionName ?? "Connection"} resumed. Syncing with the same Plaid Item; no new Trial slot is used.`,
+      );
+      await load();
+      onSyncFinished();
+    } catch (caught) {
+      setError(friendlyError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelLink() {
     setBusy(true);
     try {
@@ -449,7 +467,7 @@ export function ConnectionsSyncPanel({
           {environmentConnections.length > 0 ? (
             <p className="inline-notice" role="note">
               Already connected here? Use <strong>Update…</strong>, <strong>Reconnect…</strong>, or{" "}
-              <strong>Resume…</strong> below. Only one active Plaid Item per institution is allowed.
+              <strong>Resume</strong> below. Only one active Plaid Item per institution is allowed.
             </p>
           ) : null}
           <div className="button-row">
@@ -688,20 +706,24 @@ export function ConnectionsSyncPanel({
                             <Button
                               variant="ghost"
                               className="btn-small"
-                              onClick={() => void reconnect(connection.id)}
+                              onClick={() =>
+                                connection.status === "paused"
+                                  ? void resumeConnection(connection)
+                                  : void reconnect(connection.id)
+                              }
                               disabled={busy || linkActive}
                               title={
                                 connection.status === "healthy"
                                   ? "Use Plaid update mode to add accounts or refresh this Item. This reuses the existing Item; it does not create another one."
                                   : connection.status === "paused"
-                                    ? "Resume syncing with the stored Plaid Item. This reuses the same Item and token; it does not create another one."
+                                    ? "Resume syncing with the stored Plaid Item. This needs no browser flow and does not create another Item."
                                     : "Repair this Item in Plaid update mode without creating another Item."
                               }
                             >
                               {connection.status === "healthy"
                                 ? "Update…"
                                 : connection.status === "paused"
-                                  ? "Resume…"
+                                  ? "Resume"
                                   : "Reconnect…"}
                             </Button>
                           ) : (

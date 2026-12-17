@@ -310,7 +310,7 @@ test.describe("settings sections (browser mock)", () => {
     await page.getByRole("checkbox", { name: "Also delete 3 transactions" }).click();
     await page.getByRole("button", { name: "Confirm pause Sandbox Bank" }).click();
     await expect(page.getByText(/Sandbox Bank paused\. Deleted 3 transactions\./)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Resume…" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 
     // Paused connections still block a duplicate Item.
     await page.getByRole("button", { name: "Link a Sandbox institution…" }).click();
@@ -318,8 +318,8 @@ test.describe("settings sections (browser mock)", () => {
       timeout: 8_000,
     });
 
-    await page.getByRole("button", { name: "Resume…" }).click();
-    await expect(page.getByText(/Sandbox Item updated/)).toBeVisible({ timeout: 8_000 });
+    await page.getByRole("button", { name: "Resume" }).click();
+    await expect(page.getByText(/Sandbox Bank resumed/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Update…" })).toBeVisible();
   });
 });

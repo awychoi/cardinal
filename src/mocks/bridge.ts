@@ -805,6 +805,19 @@ export async function mockCommand(name: string, payload: unknown): Promise<unkno
       data = { paused: true, deletedTransactions };
       break;
     }
+    case "connection_resume": {
+      requireUnlocked();
+      const { connectionId } = payload as { connectionId: string };
+      if (!mockPlaidConnection || mockPlaidConnection.id !== connectionId) {
+        throw new BridgeError("not_found", "Connection not found.");
+      }
+      if (mockPlaidConnection.status !== "paused") {
+        throw new BridgeError("blocked", "This connection is not paused.");
+      }
+      mockPlaidConnection = { ...mockPlaidConnection, status: "healthy" };
+      data = { resumed: true };
+      break;
+    }
     case "connection_account_unlink": {
       requireUnlocked();
       const { connectionId, accountId, deleteTransactions } = payload as {

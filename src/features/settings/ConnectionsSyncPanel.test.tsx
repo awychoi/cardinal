@@ -122,17 +122,14 @@ describe("ConnectionsSyncPanel", () => {
             deletedTransactions: deleteTransactions ? 2 : 0,
           });
         }
-        case "plaid_reconnect": {
+        case "connection_resume": {
           const { connectionId } = payload as { connectionId: string };
-          return Promise.resolve({
-            link: {
-              state: "waiting",
-              message: "Resume the Sandbox Item in your browser.",
-              connectionId,
-              expiresAt: "2026-10-24T00:30:00Z",
-              environment: "sandbox",
-            },
-          });
+          status = statusWith(
+            status.connections.map((item) =>
+              item.id === connectionId ? { ...item, status: "healthy" } : item,
+            ),
+          );
+          return Promise.resolve({ resumed: true });
         }
         default:
           return Promise.reject(new Error(`Unexpected command: ${name}`));
@@ -244,14 +241,15 @@ describe("ConnectionsSyncPanel", () => {
       }),
     );
     expect(await screen.findByText(/Sandbox Bank paused/)).toBeInTheDocument();
-    const resume = await screen.findByRole("button", { name: "Resume…" });
+    const resume = await screen.findByRole("button", { name: "Resume" });
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
 
     await user.click(resume);
     await waitFor(() =>
-      expect(command).toHaveBeenCalledWith("plaid_reconnect", { connectionId: "conn-1" }),
+      expect(command).toHaveBeenCalledWith("connection_resume", { connectionId: "conn-1" }),
     );
+    expect(await screen.findByText(/Sandbox Bank resumed/)).toBeInTheDocument();
   });
 
   it("deletes transactions when asked while pausing", async () => {

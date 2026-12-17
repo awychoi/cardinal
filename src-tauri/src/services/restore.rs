@@ -89,6 +89,7 @@ const ALLOWED_INDEXES: &[&str] = &[
     "transactions_rule_idx",
     "transactions_import_fingerprint_idx",
     "transactions_source_row_idx",
+    "transactions_source_connection_idx",
     "balance_snapshots_live_idx",
     "payment_snapshots_live_idx",
 ];
@@ -772,6 +773,7 @@ fn reset_scope(conn: &Connection, scope: RestoreScope) -> AppResult<()> {
     conn.execute("DELETE FROM sync_runs", [])?;
     conn.execute("DELETE FROM account_sources", [])?;
     conn.execute("DELETE FROM connections", [])?;
+    conn.execute("UPDATE transactions SET source_connection_id = NULL", [])?;
     conn.execute(
         "UPDATE balance_snapshots SET source_connection_id = NULL",
         [],

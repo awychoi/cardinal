@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -32,6 +32,7 @@ pub struct ConnectionRow {
     id: String,
     provider: String,
     environment: String,
+    institution_id: Option<String>,
     institution_name: Option<String>,
     cursor: Option<String>,
     status: String,
@@ -264,7 +265,7 @@ fn sync_all_inner(state: &AppState, trigger: &str) -> AppResult<SyncSummary> {
 
 fn load_connections(conn: &Connection) -> AppResult<Vec<ConnectionRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, provider, environment, institution_name, cursor, status, credential_ref \
+        "SELECT id, provider, environment, institution_id, institution_name, cursor, status, credential_ref \
          FROM connections WHERE status NOT IN ('disconnected', 'paused') \
          ORDER BY institution_name, id",
     )?;
@@ -274,10 +275,11 @@ fn load_connections(conn: &Connection) -> AppResult<Vec<ConnectionRow>> {
                 id: row.get(0)?,
                 provider: row.get(1)?,
                 environment: row.get(2)?,
-                institution_name: row.get(3)?,
-                cursor: row.get(4)?,
-                status: row.get(5)?,
-                credential_ref: row.get(6)?,
+                institution_id: row.get(3)?,
+                institution_name: row.get(4)?,
+                cursor: row.get(5)?,
+                status: row.get(6)?,
+                credential_ref: row.get(7)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -424,6 +426,260 @@ struct AccountLinks {
     unlinked: std::collections::HashSet<String>,
 }
 
+fn account_last_four(mask: &str) -> Option<String> {
+    let digits = mask
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect::<String>();
+    if digits.len() >= 4 {
+        Some(digits[digits.len() - 4..].to_string())
+    } else {
+        None
+    }
+}
+
+fn normalized_account_type(value: &str) -> &str {
+    match value {
+        "credit_card" | "charge_card" | "line_of_credit" | "checking" | "savings"
+        | "depository" => value,
+        _ => "other",
+    }
+}
+
+/// Accounts preserved from a removed connection that look like the provider
+/// account being linked again. Reusing one keeps its local history instead of
+/// creating a duplicate account next to it.
+fn legacy_account_candidates(
+    conn: &Connection,
+    connection: &ConnectionRow,
+    account: &ProviderAccount,
+) -> AppResult<Vec<String>> {
+    let display_name =
+        clean_text(&account.name, 120, false).unwrap_or_else(|_| "Provider account".into());
+    let last_four = account_last_four(&account.mask);
+    let account_type = normalized_account_type(&account.account_type);
+    let mut stmt = conn.prepare(
+        "SELECT s.account_id \
+         FROM account_sources s \
+         JOIN connections c ON c.id = s.connection_id \
+         JOIN accounts a ON a.id = s.account_id \
+         WHERE c.provider = ?1 \
+           AND c.environment = ?2 \
+           AND c.status = 'disconnected' \
+           AND c.id <> ?3 \
+           AND s.unlinked_at IS NOT NULL \
+           AND a.source_kind = 'provider' \
+           AND NOT EXISTS (SELECT 1 FROM account_sources active \
+                           WHERE active.account_id = a.id AND active.unlinked_at IS NULL) \
+           AND ( \
+             (?4 IS NOT NULL AND c.institution_id IS NOT NULL AND c.institution_id = ?4) \
+             OR (c.institution_name IS NOT NULL AND ?5 IS NOT NULL \
+                 AND lower(c.institution_name) = lower(?5) \
+                 AND (c.institution_id IS NULL OR ?4 IS NULL)) \
+           ) \
+           AND ( \
+             s.provider_account_id = ?6 \
+             OR (?7 IS NOT NULL AND (s.provider_mask = ?7 OR a.last_four = ?7) \
+                 AND a.account_type = ?8 AND a.currency = ?9) \
+             OR (lower(a.display_name) = lower(?10) \
+                 AND a.account_type = ?8 AND a.currency = ?9) \
+           ) \
+           AND (a.archived = 0 OR EXISTS ( \
+             SELECT 1 FROM transactions t WHERE t.account_id = a.id AND t.removed = 0)) \
+         ORDER BY \
+           CASE WHEN s.provider_account_id = ?6 THEN 0 ELSE 1 END, \
+           CASE WHEN ?7 IS NOT NULL AND (s.provider_mask = ?7 OR a.last_four = ?7) \
+                THEN 0 ELSE 1 END, \
+           s.unlinked_at DESC, s.linked_at DESC",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![
+            connection.provider,
+            connection.environment,
+            connection.id,
+            connection.institution_id,
+            connection.institution_name,
+            account.provider_account_id,
+            last_four,
+            account_type,
+            account.currency,
+            display_name
+        ],
+        |row| row.get::<_, String>(0),
+    )?;
+    let mut ids = Vec::new();
+    for row in rows {
+        let id = row?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+type OverrideFields = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+);
+
+fn merge_legacy_override(conn: &Connection, old_id: &str, new_id: &str) -> AppResult<()> {
+    let old: Option<OverrideFields> = conn
+        .query_row(
+            "SELECT merchant_alias, category, type_correction, excluded, notes \
+             FROM transaction_overrides WHERE transaction_id = ?1",
+            [old_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((merchant_alias, category, type_correction, excluded, notes)) = old else {
+        return Ok(());
+    };
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT transaction_id FROM transaction_overrides WHERE transaction_id = ?1",
+            [new_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if existing.is_some() {
+        conn.execute(
+            "UPDATE transaction_overrides SET \
+                merchant_alias = COALESCE(merchant_alias, ?2), \
+                category = COALESCE(category, ?3), \
+                type_correction = COALESCE(type_correction, ?4), \
+                excluded = COALESCE(excluded, ?5), \
+                notes = COALESCE(notes, ?6) \
+             WHERE transaction_id = ?1",
+            rusqlite::params![
+                new_id,
+                merchant_alias,
+                category,
+                type_correction,
+                excluded,
+                notes
+            ],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE transaction_overrides SET transaction_id = ?2 WHERE transaction_id = ?1",
+            rusqlite::params![old_id, new_id],
+        )?;
+    }
+    Ok(())
+}
+
+type TransactionContentKey = (String, i64, String, String);
+
+fn merge_legacy_account(
+    conn: &Connection,
+    current_account_id: &str,
+    legacy_account_id: &str,
+    now: &str,
+) -> AppResult<()> {
+    let mut exact = std::collections::HashMap::new();
+    let mut by_content: std::collections::HashMap<TransactionContentKey, Vec<(String, bool)>> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, provider_transaction_id, reporting_date, amount_minor, currency, \
+                merchant_normalized, pending \
+             FROM transactions \
+             WHERE account_id = ?1 AND source_kind = 'provider' AND removed = 0 \
+               AND provider_transaction_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([current_account_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, i64>(6)? != 0,
+            ))
+        })?;
+        for row in rows {
+            let (id, provider_id, date, amount, currency, merchant, pending) = row?;
+            exact.insert(provider_id, id.clone());
+            by_content
+                .entry((date, amount, currency, merchant))
+                .or_default()
+                .push((id, pending));
+        }
+    }
+
+    let legacy = {
+        let mut stmt = conn.prepare(
+            "SELECT id, provider_transaction_id, reporting_date, amount_minor, currency, \
+                merchant_normalized, pending \
+             FROM transactions \
+             WHERE account_id = ?1 AND source_kind = 'provider' AND removed = 0 \
+               AND provider_transaction_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([legacy_account_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, bool>(6)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    for (old_id, old_provider_id, date, amount, currency, merchant, pending) in legacy {
+        let key = (date, amount, currency, merchant);
+        let matched = if let Some(new_id) = exact.get(&old_provider_id).cloned() {
+            if let Some(candidates) = by_content.get_mut(&key) {
+                candidates.retain(|(candidate, _)| candidate != &new_id);
+            }
+            Some(new_id)
+        } else {
+            let candidates = by_content.get_mut(&key);
+            candidates.and_then(|candidates| {
+                let position = candidates
+                    .iter()
+                    .position(|(_, candidate_pending)| *candidate_pending == pending)
+                    .or_else(|| (!candidates.is_empty()).then_some(0))?;
+                Some(candidates.remove(position).0)
+            })
+        };
+        if let Some(new_id) = matched {
+            merge_legacy_override(conn, &old_id, &new_id)?;
+            conn.execute("DELETE FROM transactions WHERE id = ?1", [&old_id])?;
+        } else {
+            conn.execute(
+                "UPDATE transactions SET account_id = ?2 WHERE id = ?1",
+                rusqlite::params![old_id, current_account_id],
+            )?;
+        }
+    }
+    conn.execute(
+        "UPDATE transactions SET account_id = ?2 \
+         WHERE account_id = ?1 AND source_kind <> 'provider'",
+        rusqlite::params![legacy_account_id, current_account_id],
+    )?;
+    conn.execute(
+        "UPDATE accounts SET archived = 1, updated_at = ?2 WHERE id = ?1",
+        rusqlite::params![legacy_account_id, now],
+    )?;
+    Ok(())
+}
+
 fn ensure_accounts(
     conn: &Connection,
     connection: &ConnectionRow,
@@ -431,6 +687,7 @@ fn ensure_accounts(
 ) -> AppResult<AccountLinks> {
     let now = now_rfc3339();
     let mut links = AccountLinks::default();
+    let mut claimed = std::collections::HashSet::new();
     for account in accounts {
         let existing: Option<(String, Option<String>)> = conn
             .query_row(
@@ -442,10 +699,40 @@ fn ensure_accounts(
             .ok();
         if let Some((id, unlinked_at)) = existing {
             if unlinked_at.is_none() {
+                while let Some(legacy_id) = legacy_account_candidates(conn, connection, account)?
+                    .into_iter()
+                    .find(|candidate| !claimed.contains(candidate))
+                {
+                    claimed.insert(legacy_id.clone());
+                    merge_legacy_account(conn, &id, &legacy_id, &now)?;
+                }
                 links.linked.insert(account.provider_account_id.clone(), id);
             } else {
                 links.unlinked.insert(account.provider_account_id.clone());
             }
+            continue;
+        }
+
+        if let Some(legacy_id) = legacy_account_candidates(conn, connection, account)?
+            .into_iter()
+            .find(|candidate| !claimed.contains(candidate))
+        {
+            claimed.insert(legacy_id.clone());
+            conn.execute(
+                "INSERT INTO account_sources (id, account_id, connection_id, provider_account_id, provider_mask, linked_at, unlinked_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+                rusqlite::params![
+                    Uuid::new_v4().to_string(),
+                    legacy_id,
+                    connection.id,
+                    account.provider_account_id,
+                    account.mask,
+                    now
+                ],
+            )?;
+            links
+                .linked
+                .insert(account.provider_account_id.clone(), legacy_id);
             continue;
         }
 
@@ -454,21 +741,8 @@ fn ensure_accounts(
             .institution_name
             .clone()
             .unwrap_or_else(|| "Provider".to_string());
-        let last_four = account
-            .mask
-            .chars()
-            .filter(|c| c.is_ascii_digit())
-            .collect::<String>();
-        let last_four = if last_four.len() >= 4 {
-            Some(last_four[last_four.len() - 4..].to_string())
-        } else {
-            None
-        };
-        let account_type = match account.account_type.as_str() {
-            "credit_card" | "charge_card" | "line_of_credit" | "checking" | "savings"
-            | "depository" => account.account_type.as_str(),
-            _ => "other",
-        };
+        let last_four = account_last_four(&account.mask);
+        let account_type = normalized_account_type(&account.account_type);
         conn.execute(
             "INSERT INTO accounts (id, issuer, display_name, last_four, account_type, currency, \
                 credit_limit_minor, include_in_overview, archived, source_kind, created_at, updated_at) \
@@ -534,7 +808,7 @@ fn apply_page(
         let Some(account_id) = accounts.linked.get(&change.provider_account_id) else {
             continue;
         };
-        let existing: Option<String> = tx
+        let exact_existing: Option<String> = tx
             .query_row(
                 "SELECT id FROM transactions WHERE account_id = ?1 AND provider_transaction_id = ?2",
                 rusqlite::params![account_id, change.provider_transaction_id],
@@ -569,15 +843,43 @@ fn apply_page(
             .category
             .as_deref()
             .and_then(|value| clean_text(value, MAX_CATEGORY_CHARS, false).ok());
+        let existing = if exact_existing.is_some() {
+            exact_existing
+        } else {
+            tx.query_row(
+                "SELECT id FROM transactions \
+                 WHERE account_id = ?1 AND source_kind = 'provider' \
+                   AND provider_transaction_id IS NOT NULL \
+                   AND source_connection_id IS NOT NULL AND source_connection_id <> ?2 \
+                   AND removed = 0 AND reporting_date = ?3 AND amount_minor = ?4 \
+                   AND currency = ?5 AND merchant_normalized = ?6 \
+                 ORDER BY (pending = ?7) DESC, id LIMIT 1",
+                rusqlite::params![
+                    account_id,
+                    connection.id,
+                    format_date(reporting),
+                    change.amount_minor,
+                    change.currency,
+                    &normalized,
+                    i64::from(change.pending)
+                ],
+                |row| row.get(0),
+            )
+            .optional()?
+        };
         if let Some(id) = existing {
             tx.execute(
-                "UPDATE transactions SET amount_minor = ?2, currency = ?3, authorized_date = ?4, \
-                    posted_date = ?5, reporting_date = ?6, reporting_date_source = ?7, pending = ?8, \
-                    raw_description = ?9, merchant_normalized = ?10, merchant_display = ?11, \
-                    category = ?12, tx_type = ?13, removed = 0, source_updated_at = ?14, updated_at = ?14 \
+                "UPDATE transactions SET provider_transaction_id = ?2, source_connection_id = ?3, \
+                    amount_minor = ?4, currency = ?5, authorized_date = ?6, posted_date = ?7, \
+                    reporting_date = ?8, reporting_date_source = ?9, pending = ?10, \
+                    raw_description = ?11, merchant_normalized = ?12, merchant_display = ?13, \
+                    category = ?14, tx_type = ?15, removed = 0, source_updated_at = ?16, \
+                    updated_at = ?16 \
                  WHERE id = ?1",
                 rusqlite::params![
                     id,
+                    change.provider_transaction_id,
+                    connection.id,
                     change.amount_minor,
                     change.currency,
                     change.authorized_date,
@@ -607,14 +909,16 @@ fn apply_page(
             let id = Uuid::new_v4().to_string();
             tx.execute(
                 "INSERT INTO transactions (id, account_id, source_kind, provider_transaction_id, \
-                    pending, authorized_date, posted_date, reporting_date, reporting_date_source, \
-                    amount_minor, currency, raw_description, merchant_normalized, merchant_display, \
-                    category, tx_type, excluded, removed, source_updated_at, created_at, updated_at) \
-                 VALUES (?1, ?2, 'provider', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, 0, ?16, ?16, ?16)",
+                    source_connection_id, pending, authorized_date, posted_date, reporting_date, \
+                    reporting_date_source, amount_minor, currency, raw_description, \
+                    merchant_normalized, merchant_display, category, tx_type, excluded, removed, \
+                    source_updated_at, created_at, updated_at) \
+                 VALUES (?1, ?2, 'provider', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0, 0, ?17, ?17, ?17)",
                 rusqlite::params![
                     id,
                     account_id,
                     change.provider_transaction_id,
+                    connection.id,
                     i64::from(change.pending),
                     change.authorized_date,
                     change.posted_date,
@@ -1324,7 +1628,7 @@ pub fn runtime_status(state: &AppState) -> AppResult<SyncRuntimeStatus> {
 pub fn connection_by_id(state: &AppState, id: &str) -> AppResult<ConnectionRow> {
     state.with_db(|conn, _h, _s| {
         conn.query_row(
-            "SELECT id, provider, environment, institution_name, cursor, status, credential_ref \
+            "SELECT id, provider, environment, institution_id, institution_name, cursor, status, credential_ref \
              FROM connections WHERE id = ?1",
             [id],
             |row| {
@@ -1332,10 +1636,11 @@ pub fn connection_by_id(state: &AppState, id: &str) -> AppResult<ConnectionRow> 
                     id: row.get(0)?,
                     provider: row.get(1)?,
                     environment: row.get(2)?,
-                    institution_name: row.get(3)?,
-                    cursor: row.get(4)?,
-                    status: row.get(5)?,
-                    credential_ref: row.get(6)?,
+                    institution_id: row.get(3)?,
+                    institution_name: row.get(4)?,
+                    cursor: row.get(5)?,
+                    status: row.get(6)?,
+                    credential_ref: row.get(7)?,
                 })
             },
         )

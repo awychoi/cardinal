@@ -130,6 +130,9 @@ the transaction rows permanently; account records, balance snapshots, and any pr
 account history stay.
 
 With or without deletion, sync skips the unlinked account; the dashboard shows it as **Unlinked**.
-The mapping is kept so later syncs do not create a duplicate account. Re-linking the institution
-creates new accounts and does not silently reattach an unlinked one. Archive an unlinked account
-under **Settings → All accounts** to hide it.
+The mapping is kept so later syncs do not create a duplicate account. An account unlinked from an
+active connection stays unlinked. If the whole institution was unlinked, a later link reuses matching
+preserved accounts and history instead of duplicating them: content-duplicate transactions are
+merged or re-keyed to the new Item, and older local transactions not present in the new Item stay.
+Duplicate account/history pairs created by an older build are merged on the next sync. Archive an
+unlinked account under **Settings → All accounts** to hide it.

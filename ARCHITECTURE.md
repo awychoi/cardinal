@@ -81,6 +81,9 @@ secret, and one access token per linked Item. The ledger stores only an opaque `
    marks only that mapping. Sync skips unlinked mappings while the account, balance snapshots, and
    retained transaction history stay visible. The unlink confirmation can permanently delete the
    affected transaction rows.
+9. Re-linking an institution after an unlink reuses matching preserved accounts, re-keys content
+   duplicates to the new Item, and merges older local history instead of importing a duplicate
+   account beside it. Existing duplicate account/history pairs are repaired on the next sync.
 
 Scheduled sync targets 08:00 and 20:00 local time and never runs while the vault is locked.
 Connections are `healthy`, `reconnect_required`, `error`, `paused`, or `disconnected`. See

@@ -1103,6 +1103,8 @@ fn a_schema_three_backup_is_migrated_before_scope_reset() {
                  ALTER TABLE balance_snapshots DROP COLUMN restored;\
                  ALTER TABLE payment_snapshots DROP COLUMN restored;\
                  DROP TABLE category_aliases;\
+                 DROP INDEX transactions_source_connection_idx;\
+                 ALTER TABLE transactions DROP COLUMN source_connection_id;\
                  DELETE FROM schema_migrations WHERE version >= 4;\
                  UPDATE vault_metadata SET schema_version = 3;",
             )?;
@@ -1134,7 +1136,7 @@ fn a_schema_three_backup_is_migrated_before_scope_reset() {
             ))
         })
         .unwrap();
-    assert_eq!(schema, 8);
+    assert_eq!(schema, 9);
     assert_eq!(has_restored, 1);
     // The connection reset ran after migration, so the table/columns exist.
     assert_eq!(count(&state, "SELECT count(*) FROM connections"), 0);
@@ -1234,7 +1236,7 @@ fn a_newer_schema_metadata_is_rejected_before_install() {
     add_marker(&state, "before");
     state
         .with_db(|conn, _h, _s| {
-            conn.execute("UPDATE vault_metadata SET schema_version = 9", [])?;
+            conn.execute("UPDATE vault_metadata SET schema_version = 10", [])?;
             Ok(())
         })
         .unwrap();
